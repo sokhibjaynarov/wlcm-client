@@ -3,8 +3,10 @@
 .NET client for the [WLCM](https://wlcm.uz) payment API: orders, hosted checkout, subscriptions, webhooks,
 split and fiscalization.
 
-> **Unofficial library, not affiliated with WLCM.** It follows the public documentation at docs.wlcm.uz and was
-> checked against the WLCM sandbox. "WLCM" is the name of the service this library talks to.
+> **Unofficial library, not affiliated with WLCM.** It follows the public documentation at docs.wlcm.uz. Request
+> signing, paths and the order and checkout flows were verified against the WLCM sandbox with a probe
+> (`tools/probe.cs`); the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`) is pending and runs before
+> the `0.1.0` tag. "WLCM" is the name of the service this library talks to.
 
 Packages (target `net10.0`):
 
@@ -33,23 +35,20 @@ using Wlcm.Orders;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Section "Wlcm": Environment (Sandbox | Production), ApiKey, ApiSecret, optional BaseAddress and Timeout.
 // Keys come from user-secrets or environment variables, never from source control.
-builder.Services.AddWlcm(o =>
-{
-    o.Environment = WlcmEnvironment.Sandbox;      // Sandbox | Production
-    o.ApiKey = builder.Configuration["Wlcm:ApiKey"]!;
-    o.ApiSecret = builder.Configuration["Wlcm:ApiSecret"]!;
-});
+builder.Services.AddWlcm(builder.Configuration.GetSection("Wlcm"));
 builder.Services.AddScoped<MyWebhookHandler>();
 
 var app = builder.Build();
 
-app.MapPost("/pay", async (IWlcmClient wlcm, CancellationToken ct) =>
+// Writes get no request-abort token: a cancelled write has an unknown outcome (see "Errors and idempotency").
+app.MapPost("/pay", async (IWlcmClient wlcm) =>
 {
     var returnUrl = new Uri("https://example.com/paid");
     var order = await wlcm.Orders.CreateAsync(
-        new CreateOrderRequest("inv-42", UzsAmount.FromSom(99_000), returnUrl, "Subscription, December"), ct);
-    var link = await wlcm.Orders.GenerateLinkAsync(order.OrderId, WlcmProvider.Click, returnUrl, ct);
+        new CreateOrderRequest("inv-42", UzsAmount.FromSom(99_000), returnUrl, "Subscription, December"));
+    var link = await wlcm.Orders.GenerateLinkAsync(order.OrderId, WlcmProvider.Click, returnUrl);
     return Results.Redirect(link.CheckoutUrl.ToString());
 });
 
@@ -65,8 +64,10 @@ methods. `AddWlcm` returns an `IHttpClientBuilder` for a proxy or a custom prima
 through a whitelisted server: WLCM production requires a static IPv4 address, otherwise `403 ip_not_allowed`).
 
 Several merchants in one process: `IWlcmClientFactory.Create(new WlcmCredentials(apiKey, apiSecret))`.
-Rotating a key: `AddWlcm` reads `IOptionsMonitor<WlcmOptions>` on every request, so a configuration reload applies
-the new key without a restart.
+Rotating a key: `AddWlcm(IConfiguration)` rebuilds the options when the configuration reloads (for example a JSON
+file with `reloadOnChange`) and the client reads them on every request, so the new key applies to the next request
+without a restart. `AddWlcm(Action<WlcmOptions>)` sets the options once and does not observe reloads: to rotate keys,
+use the `IConfiguration` overload or `IWlcmClientFactory`.
 
 ## Amounts
 
@@ -94,24 +95,30 @@ the package converts to the unit each WLCM field uses:
 
 A failed call throws `WlcmApiException` (`StatusCode`, `ErrorCode`, `RetryAfter`, `OutcomeUnknown`, method and path
 without the query). Request bodies and headers never appear in its message. `OutcomeUnknown` is `true` when a write
-may have reached WLCM: timeout, network error, a 5xx on a POST, or a 2xx whose body could not be read. A cancelled
-`CancellationToken` throws `OperationCanceledException`, not `WlcmApiException`.
+may have reached WLCM: timeout, network error, a 5xx on a POST, or a 2xx whose body could not be read.
+
+A cancelled `CancellationToken` throws `OperationCanceledException`, not `WlcmApiException`. On a write
+(`Orders.CreateAsync`, `Checkout.CreateAsync`, `Subscriptions.ActivateAsync`, `Subscriptions.ChargeAsync`, cancel,
+refund) it means the outcome is unknown, exactly like `OutcomeUnknown`: the request may already have reached WLCM.
+Do not pass an HTTP request-abort token (`HttpContext.RequestAborted`, or a minimal API `CancellationToken`
+parameter) to money-moving calls: a payer who closes the tab would leave you not knowing whether the card was
+charged. The `HttpClient` timeout (`WlcmOptions.Timeout`) still bounds every call.
 
 **The package never retries a request.** WLCM has no idempotency header. What is safe depends on the method:
 
 | Method | After a failure or `OutcomeUnknown` |
 |---|---|
 | any `GET` (`Orders.GetStatusAsync`, `Subscriptions.GetAsync`, ...) | Safe to retry. |
-| `Orders.CreateAsync` | No money moves (the order is unpaid). `external_id` is unique per partner, even after the order is cancelled: a repeat answers `409 conflict` and does not return the existing order. There is no lookup by `external_id`. After `OutcomeUnknown`, a `409` on a retry with the same id means the order was created; its id arrives in the webhook. |
+| `Orders.CreateAsync` | No money moves (the order is unpaid). `external_id` is unique per partner, even after the order is cancelled: a repeat answers `409 conflict` and does not return the existing order. There is no lookup by `external_id`. After `OutcomeUnknown` (or a cancelled call), a `409` on a retry with the same id means the earlier order exists, but its id cannot be retrieved and it cannot be paid through this flow; it is harmless (unpaid). Create a new order with a new id derived from yours (for example `inv-42-r1`). |
 | `Checkout.CreateAsync` | Do not retry. Check the order status or wait for the webhook first. |
 | `Subscriptions.ActivateAsync` | Do not retry. It charges the first payment; check `Subscriptions.GetAsync` or the webhook. |
-| `Subscriptions.ChargeAsync` | Retry with the **same** `ExternalOrderId` is safe: WLCM returns the earlier payment and does not charge again. A **new** `ExternalOrderId` charges twice. A 2xx answer can still be a failed charge (for example `insufficient_funds`): always check `charge.Succeeded`. |
+| `Subscriptions.ChargeAsync` | A 2xx answer is not always a success. `charge.Succeeded`: paid. `charge.IsDeclined`: declined (for example `insufficient_funds`); retry later with a **new** `ExternalOrderId`. Neither (`pending` or an unknown status): the outcome is not final; wait for the webhook or `Subscriptions.GetAsync` and never retry with a new id meanwhile. The **same** `ExternalOrderId` never re-attempts a charge: WLCM returns the earlier payment, even a failed one, so it is the safe retry after `OutcomeUnknown` or a cancelled call. A **new** id is a new charge: use one only once the earlier payment's final status is known. |
 | other writes (`Cancel`, `Refund`, webhook management) | Check the resulting state with a `GET` before repeating. |
 
 If you add a resilience handler (`Microsoft.Extensions.Http.Resilience`), exclude unsafe methods:
 
 ```csharp
-builder.Services.AddWlcm(o => { /* ... */ })
+builder.Services.AddWlcm(builder.Configuration.GetSection("Wlcm"))
     .AddStandardResilienceHandler(o => o.Retry.DisableForUnsafeHttpMethods());
 ```
 
@@ -124,21 +131,27 @@ builder.Services.AddWlcm(o => { /* ... */ })
 | Answer | When |
 |---|---|
 | `200` | the handler returned normally |
-| `400` | malformed body |
-| `401` | signature missing or wrong (WLCM does not retry) |
+| `400` | the body is not a JSON object (checked before the signature) |
+| `401` | signature missing or wrong, or the event is older than `MaxAge` (WLCM does not retry) |
 | `413` | body above 64 KB |
-| `500` | the handler threw (WLCM retries) |
+| `500` | a verified event whose signed fields cannot be read (`InvalidPayload`, logged at Error), or the handler threw (WLCM retries both) |
 
 ```csharp
 public sealed class MyWebhookHandler(IWlcmClient wlcm, IMyOrders orders) : IWlcmWebhookHandler
 {
     public async Task HandlePaymentAsync(WlcmPaymentEvent e, CancellationToken ct)
     {
-        if (!await orders.TryMarkSeenAsync($"{e.PaymentId}:{(int)e.State}", ct)) return;   // dedupe
+        var dedupeKey = $"{e.PaymentId}:{(int)e.State}";
+        if (await orders.IsHandledAsync(dedupeKey, ct)) return;   // a repeat of an event already handled
 
         // amount, status and provider are not signed: confirm with WLCM before granting value.
         var info = await wlcm.Orders.GetStatusAsync(e.OrderId, ct);
-        if (info.IsPaid) await orders.FulfilAsync(e.OrderId, ct);
+        if (info.IsPaid)
+        {
+            // Fulfil and record the dedupe key in ONE transaction (unique index on the key). If anything above
+            // throws, nothing is recorded: the endpoint answers 500 and WLCM's retry runs this again.
+            await orders.FulfilAndRecordAsync(e.OrderId, dedupeKey, ct);
+        }
     }
 
     public Task HandleSubscriptionAsync(WlcmSubscriptionEvent e, CancellationToken ct) => Task.CompletedTask;
@@ -152,13 +165,15 @@ Facts to design around:
   (subscription) are signed.
 - **Unsigned fields**: `amount`, `status`, `card_id`, `external_id`, `provider` can be altered in transit without
   breaking the signature. Before granting value, verify with `Orders.GetStatusAsync` (payments) or
-  `Subscriptions.GetAsync` (subscriptions).
+  `Subscriptions.GetAsync` (subscriptions). A missing or unreadable unsigned field is `null` on the event
+  (`WlcmPaymentEvent.Amount`, `WlcmSubscriptionEvent.SubscriptionId`, ...); the event is still delivered.
 - **Duplicates**: events repeat. Dedupe payments on `payment_id` + `state`, subscriptions on
   `subscription_id` + `event` + `payment_id`.
 - **Unknown subscription events**: ignore a `subscription.*` event type you do not know; do not fail on it.
 - **Retries**: WLCM resends payment webhooks after 60, 120, 240, 480 and 960 s (about 31 minutes in total). The
-  timestamp freshness check is off by default; if you set `WlcmWebhookParseOptions.MaxAge`, keep it above about
-  31 minutes or genuine retries are rejected.
+  timestamp freshness check is off by default. An event older than `WlcmWebhookParseOptions.MaxAge` is answered
+  `401`, which WLCM does not retry, so a short limit loses genuine retries: keep it off (`null`) or set at least one
+  hour. A zero or negative value throws `ArgumentOutOfRangeException`.
 - Verification without ASP.NET Core: `WlcmWebhookParser.Parse(body, secretKey)` returns a `WlcmPaymentEvent` or a
   `WlcmSubscriptionEvent`. `WlcmWebhookSecret.Generate()` makes a random 32-byte hex secret for
   `wlcm.Webhooks.CreateAsync(url, secret)`.
@@ -188,16 +203,18 @@ that WLCM already holds.
 
 ## Coverage
 
-Source: `docs/sandbox-findings.md`. "Sandbox-verified" means the request signature was accepted and the response shape
-was observed against `apidev.wlcm.uz`.
+Source: `docs/sandbox-findings.md`. All sandbox evidence so far comes from `tools/probe.cs`, a standalone probe with
+its own signer. "Sandbox-verified" means the probe's request signature was accepted and the response shape was
+observed against `apidev.wlcm.uz`. "Sandbox-probed" marks flows the probe ran end to end; the library's own sandbox
+suite (`tests/Wlcm.Client.SandboxTests`) has not run them yet and runs before the `0.1.0` tag.
 
 | Area | Status |
 |---|---|
 | Signing (LF separator, sorted query, `/api/v1/...` paths) | sandbox-verified |
 | Special characters in the query (space, `+`, non-ASCII) | unit-tested against Python-generated vectors; not exercised on sandbox |
 | Partner: `GET /api/v1/partners/me` | sandbox-verified |
-| Orders: create, status, cancel, generate link | sandbox-verified (duplicate `external_id` gives `409 conflict`) |
-| Checkout (`click`, without card) | sandbox-verified (creates an order) |
+| Orders: create, status, cancel, generate link | sandbox-probed (duplicate `external_id` gives `409 conflict`) |
+| Checkout (`click`, without card) | sandbox-probed (creates an order) |
 | Payment providers list | docs-only |
 | Subscriptions: create, get, activate, charge, cancel, refund, fiscal receipt | docs-only |
 | Webhook management (create, list, update, delete, deliveries) | docs-only |

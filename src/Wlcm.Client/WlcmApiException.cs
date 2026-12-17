@@ -33,9 +33,14 @@ public sealed class WlcmApiException : Exception
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>
-    /// <c>true</c> when the request may have been applied although no usable response arrived
-    /// (timeout or connection loss on a write).
+    /// <c>true</c> when a write may have been applied although no usable response arrived: a timeout, a network
+    /// error, a 5xx on a POST, or a 2xx whose body could not be read. Check the resulting state before repeating it.
     /// </summary>
+    /// <remarks>
+    /// A write cancelled through its <see cref="CancellationToken"/> throws <see cref="OperationCanceledException"/>
+    /// instead of this exception, and its outcome is unknown in exactly the same way: the request may already have
+    /// reached WLCM. Do not pass an HTTP request-abort token (<c>HttpContext.RequestAborted</c>) to money-moving calls.
+    /// </remarks>
     public bool OutcomeUnknown { get; }
 
     /// <summary>HTTP method of the failed call.</summary>

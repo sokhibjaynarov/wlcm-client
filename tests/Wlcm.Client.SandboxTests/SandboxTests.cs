@@ -126,6 +126,10 @@ public sealed class SandboxTests(SandboxFixture fixture) : IClassFixture<Sandbox
             Assert.NotNull(checkout.CheckoutUrl);
             Assert.True(checkout.CheckoutUrl.IsAbsoluteUri);
 
+            // Pins the checkout amount unit: 500 so'm was sent as 50000 tiyin and must read back as 500 so'm.
+            var status = await client.Orders.GetStatusAsync(checkout.OrderId, Ct);
+            Assert.Equal(50000, status.Amount.Tiyin);
+
             Assert.True(await client.Orders.CancelAsync(checkout.OrderId, Ct));
         }
         finally

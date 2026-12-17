@@ -6,7 +6,9 @@ Before `1.0.0` the API may change between minor versions.
 
 ## [0.1.0] - 2026-12-17
 
-First release, verified against the WLCM sandbox (see the coverage table in the README).
+First release. Request signing, paths and the order and checkout flows were verified against the WLCM sandbox with
+a probe (`tools/probe.cs`); the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`) is pending and runs
+before the `0.1.0` tag. See the coverage table in the README.
 
 ### Added
 

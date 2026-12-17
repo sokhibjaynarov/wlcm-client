@@ -7,8 +7,10 @@ public interface IWlcmOrders
     /// Creates an order. No money is taken. <see cref="CreateOrderRequest.ExternalId"/> is unique within the partner,
     /// even after the order is cancelled: a duplicate throws <see cref="WlcmApiException"/> (<c>StatusCode</c> 409,
     /// <c>ErrorCode</c> <c>"conflict"</c>); the existing order is not returned and there is no lookup by
-    /// <c>external_id</c>. When a retry after an <see cref="WlcmApiException.OutcomeUnknown"/> gets 409, the order was
-    /// created earlier and its ID arrives by webhook; creating again with a new <c>external_id</c> opens a second order.
+    /// <c>external_id</c>. When a retry after <see cref="WlcmApiException.OutcomeUnknown"/> (or an
+    /// <see cref="OperationCanceledException"/>) gets 409, the earlier order exists, but its ID cannot be retrieved and
+    /// it cannot be paid through this flow; it is harmless, because it stays unpaid. Create a new order with a new
+    /// <c>external_id</c> derived from yours (for example <c>inv-42-r1</c>).
     /// </summary>
     /// <exception cref="ArgumentException">The request is invalid (nothing is sent).</exception>
     /// <exception cref="WlcmApiException">The call failed.</exception>
