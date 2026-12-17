@@ -17,7 +17,22 @@ coverage table in the README for what is docs-only.
   `WlcmWebhookParser` and `WlcmWebhookSecret`.
 - `Wlcm.Client.AspNetCore`: `MapWlcmWebhook<THandler>` and `IWlcmWebhookHandler`.
 - `samples/Wlcm.Example`, `tools/onboard.cs` (onboarding) and opt-in sandbox tests.
-- CI (build and unit tests on pull requests) and a GitHub Packages publish workflow.
+- CI (build, unit tests and pack on pull requests and on `main`) and a nuget.org publish workflow (Trusted
+  Publishing, on a `v*` tag).
+
+### Guarantees
+
+- A write is sent once: a retry handler above the client cannot send a `POST`, `PATCH` or `DELETE` a second time, and
+  the named `"Wlcm"` client does not follow redirects.
+- Every failure of a call is a `WlcmApiException`, also an exception thrown by a handler the application added
+  (resilience timeout, open circuit); `OutcomeUnknown` says when a write may have been applied.
+- A 2xx answer without a field the result depends on (`status` of a charge, `order_id`, `checkout_url`, ...) is
+  `invalid_response`, never a result with default values.
+- Configuration is checked on start: environment by name only, `Timeout` in `h:mm:ss` up to 10 minutes,
+  `BaseAddress` an `https` root, key and secret trimmed and printable ASCII.
+- `UzsAmount` has a JSON form of its own (`{"tiyin":N}`) outside WLCM's wire models.
+- Webhooks: a body is a subscription event only when `event` starts with `subscription.`; a payment event without a
+  payment id (`payment_id: null`) is delivered with `PaymentId == null`; an unregistered handler fails on start.
 
 ### Not included
 
