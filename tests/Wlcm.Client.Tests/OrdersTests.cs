@@ -138,6 +138,114 @@ public class OrdersTests
     }
 
     [Fact]
+    public async Task Providers_NullLabel_StillReads()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"partner_id":3,"use_percent":false,"providers":[{"name":"click","label":null,"icon":null,"hint":null,"percent":0,"sort_order":1}]}""");
+        var result = await TestClients.Create(h).Orders.GetPaymentProvidersAsync(3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(WlcmProvider.Click, Assert.Single(result.Providers).Name);
+        Assert.Null(result.Providers[0].Label);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"partner_id":3,"use_percent":true}""")]
+    [InlineData("""{"partner_id":3,"use_percent":true,"providers":null}""")]
+    [InlineData("""{"partner_id":3,"use_percent":true,"providers":[{"label":"Click","percent":0,"sort_order":1}]}""")]
+    public async Task Providers_2xxWithoutListOrProviderName_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(
+            () => TestClients.Create(h).Orders.GetPaymentProvidersAsync(3, TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"detail":"Order already exists","code":"conflict"}""")]
+    [InlineData("""{"order_uuid":"3390fbd1-3b99-4fec-9d52-6aa9813aa3f5","external_id":"inv-42","amount":50000,"status":"created"}""")]
+    [InlineData("""{"order_id":231865,"amount":50000,"status":"created"}""")]
+    [InlineData("""{"order_id":231865,"external_id":null,"amount":50000,"status":"created"}""")]
+    public async Task Create_2xxWithoutOrderIdOrExternalId_IsInvalidResponse_OutcomeUnknown(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(
+            () => TestClients.Create(h).Orders.CreateAsync(Request(), TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
+    [Fact]
+    public async Task Create_AnswerAsDocumented_WithoutStatus_Reads()
+    {
+        // WLCM documents the create answer without "status"; the sandbox adds it. Neither may break a create call.
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"order_id":123,"order_uuid":"3390fbd1-3b99-4fec-9d52-6aa9813aa3f5","external_id":"order-123","amount":50000}""");
+        var order = await TestClients.Create(h).Orders.CreateAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(123, order.OrderId);
+        Assert.Equal("order-123", order.ExternalId);
+        Assert.Null(order.Status);
+    }
+
+    [Fact]
+    public async Task Create_NullDescription_Throws_NoRequest()
+    {
+        var h = new FakeHttpHandler();
+        var client = TestClients.Create(h);
+        var request = new CreateOrderRequest("a", UzsAmount.FromSom(1), new Uri("https://x.uz/r"), null!);
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => client.Orders.CreateAsync(request, TestContext.Current.CancellationToken));
+        Assert.Empty(h.Requests);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"order_id":5,"amount":500.0,"status":"pending","state":1}""")]
+    [InlineData("""{"order_id":5,"status":"paid","state":2,"is_paid":true}""")]
+    [InlineData("""{"order_id":5,"amount":500.0,"state":2,"is_paid":true}""")]
+    [InlineData("""{"order_id":5,"amount":500.0,"status":"paid","is_paid":true}""")]
+    public async Task GetStatus_2xxWithoutADecisionField_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(
+            () => TestClients.Create(h).Orders.GetStatusAsync(5, TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.False(ex.OutcomeUnknown);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"order_id":5,"external_id":"inv-42"}""")]
+    [InlineData("""{"order_id":5,"external_id":"inv-42","checkout_url":null}""")]
+    [InlineData("""{"external_id":"inv-42","checkout_url":"https://sandbox.wlcm.uz/pay/click/5"}""")]
+    public async Task GenerateLink_2xxWithoutOrderIdOrUrl_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() => TestClients.Create(h).Orders.GenerateLinkAsync(
+            5, WlcmProvider.Click, new Uri("https://x.uz/r"), TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"order_id":5}""")]
+    public async Task Cancel_2xxWithoutCanceledFlag_IsInvalidResponse_OutcomeUnknown(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(
+            () => TestClients.Create(h).Orders.CancelAsync(5, TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
+    [Fact]
     public async Task Cancel_ReturnsCanceled()
     {
         var h = new FakeHttpHandler();

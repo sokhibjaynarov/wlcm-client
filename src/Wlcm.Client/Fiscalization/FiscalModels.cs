@@ -67,8 +67,8 @@ public sealed record WlcmFiscalReceipt(
     long Id,
     long PaymentId,
     long OrderId,
-    string FiscalSign,
-    string FiscalNumber,
+    [property: JsonRequired] string FiscalSign,
+    [property: JsonRequired] string FiscalNumber,
     Uri? QrCodeUrl,
     string? ReceiptType,
     bool IsRefund,
@@ -86,11 +86,29 @@ public sealed record WlcmFiscalReceipt(
 public sealed record WlcmFiscalRegistration(
     string? Message,
     long FiscalId,
-    string FiscalNumber,
-    string FiscalSign,
+    [property: JsonRequired] string FiscalNumber,
+    [property: JsonRequired] string FiscalSign,
     Uri? QrCodeUrl,
     bool IsRefund,
     DateTimeOffset? PrintedAt);
 
 [Experimental("WLCM0001")]
 internal sealed record RegisterFiscalBody(IReadOnlyList<WlcmFiscalItem> Items, long? PaymentId, string? ExternalId);
+
+[Experimental("WLCM0001")]
+internal static class WlcmFiscalItems
+{
+    /// <summary>True when every line exists and has a title: a receipt line without one is never sent.</summary>
+    public static bool AreComplete(IReadOnlyList<WlcmFiscalItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item is null || string.IsNullOrEmpty(item.Title))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

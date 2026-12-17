@@ -86,6 +86,11 @@ public class WebhooksTests
     [InlineData("\"nope\"")]
     [InlineData("{\"a\":1}")]
     [InlineData("not json")]
+    [InlineData("[{}]")]
+    [InlineData("""[{"url":"https://x.uz/hook","events":[],"is_active":true}]""")]
+    [InlineData("""[{"id":7,"events":[],"is_active":true}]""")]
+    [InlineData("""[{"id":7,"url":null,"events":[],"is_active":true}]""")]
+    [InlineData("""[{"id":7,"url":"https://x.uz/hook","events":null,"is_active":true}]""")]
     public async Task List_OtherShape_InvalidResponse(string body)
     {
         var h = new FakeHttpHandler();

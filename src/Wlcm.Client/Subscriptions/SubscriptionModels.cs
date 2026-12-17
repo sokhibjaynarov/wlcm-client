@@ -17,7 +17,15 @@ public sealed record CreateSubscriptionRequest(string ExternalOrderId, string Ex
 /// Your own charge ID, 1 to 100 characters. Reusing it never charges again: WLCM returns the earlier payment, even a
 /// failed one. A new attempt after a declined charge needs a new ID.
 /// </param>
-public sealed record ChargeRequest(UzsAmount Amount, string CardId, string ExternalOrderId);
+public sealed record ChargeRequest(UzsAmount Amount, string CardId, string ExternalOrderId)
+{
+    // The card reference stays out of logs and exception texts.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Amount = ").Append(Amount).Append(", ExternalOrderId = ").Append(ExternalOrderId);
+        return true;
+    }
+}
 
 /// <summary>A subscription.</summary>
 /// <param name="Id">WLCM subscription ID.</param>
@@ -28,12 +36,12 @@ public sealed record ChargeRequest(UzsAmount Amount, string CardId, string Exter
 /// <param name="Status">Status.</param>
 /// <param name="CreatedAt">Creation time.</param>
 public sealed record WlcmSubscription(
-    long Id,
+    [property: JsonRequired] long Id,
     long PartnerId,
-    string ExternalOrderId,
-    string ExternalUserId,
+    [property: JsonRequired] string ExternalOrderId,
+    [property: JsonRequired] string ExternalUserId,
     [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount Amount,
-    WlcmSubscriptionStatus Status,
+    [property: JsonRequired] WlcmSubscriptionStatus Status,
     DateTimeOffset? CreatedAt)
 {
     /// <summary>Fields the package does not model (<c>last_payment_id</c>, <c>last_payment_status</c>, <c>transaction_id</c> and undocumented ones).</summary>
@@ -62,7 +70,7 @@ public sealed record WlcmCharge(
     long SubscriptionId,
     long PaymentId,
     [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount Amount,
-    WlcmSubscriptionPaymentStatus Status,
+    [property: JsonRequired] WlcmSubscriptionPaymentStatus Status,
     string? ErrorCode,
     string? ErrorMessage)
 {
@@ -90,8 +98,8 @@ public sealed record WlcmCharge(
 public sealed record WlcmSubscriptionFiscalReceipt(
     long SubscriptionId,
     long SubscriptionPaymentId,
-    string FiscalNumber,
-    string FiscalSign,
+    [property: JsonRequired] string FiscalNumber,
+    [property: JsonRequired] string FiscalSign,
     Uri? QrCodeUrl,
     bool IsRefund,
     DateTimeOffset? PrintedAt);
@@ -105,4 +113,11 @@ internal sealed record CreateSubscriptionBody(
 internal sealed record ChargeBody(
     [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount Amount,
     string CardId,
-    string ExternalOrderId);
+    string ExternalOrderId)
+{
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Amount = ").Append(Amount).Append(", ExternalOrderId = ").Append(ExternalOrderId);
+        return true;
+    }
+}

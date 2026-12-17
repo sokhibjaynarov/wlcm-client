@@ -9,14 +9,14 @@ internal sealed record OnboardingRegisterRequest(string Name);
 
 internal sealed record OnboardingRegisterResponse(
     long Id,
-    string Name,
-    string ApiKey,
-    string ApiSecret)
+    string? Name,
+    [property: System.Text.Json.Serialization.JsonRequired] string ApiKey,
+    [property: System.Text.Json.Serialization.JsonRequired] string ApiSecret)
 {
-    // The secret stays out of logs and exception texts.
+    // The key and the secret stay out of logs and exception texts.
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
-        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Id = {Id}, Name = {Name}, ApiKey = {ApiKey}, ApiSecret = ***");
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Id = {Id}, Name = {Name}, ApiKey = ***, ApiSecret = ***");
         return true;
     }
 }
@@ -24,7 +24,8 @@ internal sealed record OnboardingRegisterResponse(
 /// <summary>
 /// Exchanges a WLCM onboarding token for API credentials. For the onboarding tool, not for app runtime.
 /// The <see cref="HttpClient.BaseAddress"/> must be set. The token travels in the query string and
-/// never appears in exceptions.
+/// never appears in exceptions; give it a client that does not follow redirects
+/// (<c>new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })</c>), so the token goes nowhere else.
 /// </summary>
 public sealed class WlcmOnboardingClient(HttpClient httpClient)
 {
@@ -97,7 +98,8 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
             throw new WlcmApiException("POST", path, response.StatusCode, InvalidResponse, null, outcomeUnknown: true);
         }
 
-        return new WlcmOnboardingResult(parsed.Id, parsed.Name, new WlcmCredentials(parsed.ApiKey, parsed.ApiSecret));
+        // WLCM shows the secret once: an answer that carries it is never refused over the echoed name.
+        return new WlcmOnboardingResult(parsed.Id, parsed.Name ?? name, new WlcmCredentials(parsed.ApiKey, parsed.ApiSecret));
     }
 
     private static string WithToken(string path, string token)
@@ -110,13 +112,10 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
         {
             return await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        catch (Exception ex) when (!ct.IsCancellationRequested || ex is not OperationCanceledException)
         {
-            throw new WlcmApiException(method, path, null, null, null, outcomeUnknownOnFailure, ex);
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            // HttpClient timeout (covers the buffered body too), not the caller's cancellation.
+            // Anything but the caller's own cancellation: the HttpClient timeout (it covers the buffered body too), a
+            // network failure, or whatever a handler throws.
             throw new WlcmApiException(method, path, null, null, null, outcomeUnknownOnFailure, ex);
         }
     }

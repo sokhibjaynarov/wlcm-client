@@ -19,10 +19,10 @@ public sealed record UpdateWebhookRequest(Uri? Url = null, bool? IsActive = null
 /// <param name="LastStatusCode">HTTP status of the last delivery.</param>
 /// <param name="CreatedAt">Creation time.</param>
 public sealed record WlcmWebhook(
-    long Id,
-    Uri Url,
+    [property: JsonRequired] long Id,
+    [property: JsonRequired] Uri Url,
     string? SecretKey,
-    IReadOnlyList<string> Events,
+    [property: JsonRequired] IReadOnlyList<string> Events,
     bool IsActive,
     DateTimeOffset? LastTriggeredAt,
     int? LastStatusCode,
@@ -49,7 +49,7 @@ public sealed record WlcmWebhookDeliveryPage(
     int Count,
     string? Next,
     string? Previous,
-    IReadOnlyList<WlcmWebhookDelivery> Results);
+    [property: JsonRequired] IReadOnlyList<WlcmWebhookDelivery> Results);
 
 /// <summary>One delivery of an event to a webhook.</summary>
 /// <param name="EventType">Event name.</param>
@@ -60,9 +60,9 @@ public sealed record WlcmWebhookDeliveryPage(
 /// <param name="ErrorMessage">Error text of the last failed attempt.</param>
 /// <param name="NextRetryAt">When WLCM will retry next.</param>
 public sealed record WlcmWebhookDelivery(
-    string EventType,
+    [property: JsonRequired] string EventType,
     JsonElement Payload,
-    string Status,
+    [property: JsonRequired] string Status,
     int Attempts,
     int? ResponseCode,
     string? ErrorMessage,

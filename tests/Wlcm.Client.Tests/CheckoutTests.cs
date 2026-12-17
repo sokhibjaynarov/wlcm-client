@@ -30,6 +30,20 @@ public class CheckoutTests
         Assert.Null(result.QrContent);
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"detail":"Provider is not available","code":"bad_request"}""")]
+    [InlineData("""{"state":1,"checkout_url":"https://sandbox.wlcm.uz/pay/click/1"}""")]
+    public async Task Create_2xxWithoutOrderId_IsInvalidResponse_OutcomeUnknown(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            TestClients.Create(h).Checkout.CreateAsync(Request(WlcmProvider.Click), TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
     [Fact]
     public async Task Create_SendsTrimmedLowerCaseProvider()
     {

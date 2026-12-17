@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Wlcm.Fiscalization;
 
 namespace Wlcm.Split;
 
@@ -11,6 +12,11 @@ internal sealed class WlcmSplitClient(WlcmTransport transport) : IWlcmSplit
         if (recipients.Count == 0 || recipients.Any(r => r is null))
         {
             throw new ArgumentException("At least one recipient is required.", nameof(recipients));
+        }
+
+        if (recipients.Any(r => r.Items is { } items && !WlcmFiscalItems.AreComplete(items)))
+        {
+            throw new ArgumentException("Every fiscal item needs a title.", nameof(recipients));
         }
 
         var isPercent = recipients[0].PercentShare is not null;

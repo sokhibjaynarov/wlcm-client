@@ -11,13 +11,22 @@ namespace Wlcm;
 /// payment events, or <c>{external_order_id}:{event}:{timestamp}</c> for subscription events.
 /// </summary>
 /// <remarks>
+/// <para>
+/// A body is a subscription event only when its <c>event</c> field is a string that starts with
+/// <c>subscription.</c>; every other body is checked as a payment event. So a payment body that carries some other
+/// <c>event</c> value is still a payment, and the signed text of one kind can never be replayed as the other.
+/// </para>
+/// <para>
 /// After the signature verifies, unsigned fields are read leniently: a missing, <c>null</c> or unreadable unsigned
 /// value becomes <see langword="null"/> on the event, so a genuine event is never refused because of a field nobody
 /// signed. A signed field that verified but cannot be converted to its type fails with
 /// <see cref="WlcmWebhookError.InvalidPayload"/>.
+/// </para>
 /// </remarks>
 public static class WlcmWebhookParser
 {
+    private const string SubscriptionEventPrefix = "subscription.";
+
     /// <summary>Verifies <paramref name="body"/> and returns the typed event.</summary>
     /// <param name="body">The raw request body (UTF-8 JSON).</param>
     /// <param name="secretKey">The webhook secret key.</param>
@@ -62,7 +71,10 @@ public static class WlcmWebhookParser
                     throw new WlcmWebhookException(WlcmWebhookError.MissingSignature);
                 }
 
-                isSubscription = root.TryGetProperty("event", out _);
+                isSubscription = root.TryGetProperty("event", out var eventElement)
+                    && eventElement.ValueKind == JsonValueKind.String
+                    && eventElement.GetString() is { } eventName
+                    && eventName.StartsWith(SubscriptionEventPrefix, StringComparison.Ordinal);
                 var message = isSubscription
                     ? string.Join(':', Signed(root, "external_order_id"), Signed(root, "event"), Signed(root, "timestamp"))
                     : string.Join(':', Signed(root, "order_id"), Signed(root, "payment_id"), Signed(root, "state"), Signed(root, "timestamp"));
@@ -128,7 +140,7 @@ public static class WlcmWebhookParser
     private static WlcmPaymentEvent BuildPayment(JsonElement root) => new(
         ExternalId: LenientString(root, "external_id"),
         OrderId: SignedLong(root, "order_id"),
-        PaymentId: SignedLong(root, "payment_id"),
+        PaymentId: SignedNullableLong(root, "payment_id"),
         Amount: LenientAmount(root, "amount"),
         State: (WlcmPaymentState)checked((int)SignedLong(root, "state")),
         Provider: LenientString(root, "provider") is { } provider ? new WlcmProvider(provider) : null,
@@ -152,6 +164,10 @@ public static class WlcmWebhookParser
 
     private static long SignedLong(JsonElement root, string name) => AsLong(root.GetProperty(name))
         ?? throw new FormatException("A signed field is not an integer.");
+
+    /// <summary>A signed integer that WLCM may send as <c>null</c> (signed as <c>None</c>).</summary>
+    private static long? SignedNullableLong(JsonElement root, string name) =>
+        root.GetProperty(name).ValueKind == JsonValueKind.Null ? null : SignedLong(root, name);
 
     // Unsigned fields: anything missing, null or unreadable becomes null.
 

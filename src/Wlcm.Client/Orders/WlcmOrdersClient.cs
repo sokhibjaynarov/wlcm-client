@@ -8,6 +8,7 @@ internal sealed class WlcmOrdersClient(WlcmTransport transport) : IWlcmOrders
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.ReturnUrl);
+        ArgumentNullException.ThrowIfNull(request.Description);
         if (string.IsNullOrEmpty(request.ExternalId) || request.ExternalId.Length > 100)
         {
             throw new ArgumentException("ExternalId must be 1 to 100 characters.", nameof(request));

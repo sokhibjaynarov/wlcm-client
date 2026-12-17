@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 
@@ -11,13 +12,13 @@ public sealed record RecordedRequest(
 
 public sealed class FakeHttpHandler : HttpMessageHandler
 {
-    private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> _responses = new();
+    private readonly Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> _responses = new();
     private readonly List<RecordedRequest> _requests = [];
 
     public IReadOnlyList<RecordedRequest> Requests => _requests;
 
     public void Enqueue(HttpStatusCode status, string? json = null, Action<HttpResponseMessage>? configure = null)
-        => _responses.Enqueue(_ =>
+        => _responses.Enqueue((_, _) =>
         {
             var response = new HttpResponseMessage(status);
             if (json is not null)
@@ -26,11 +27,19 @@ public sealed class FakeHttpHandler : HttpMessageHandler
             }
 
             configure?.Invoke(response);
-            return response;
+            return Task.FromResult(response);
         });
 
     public void EnqueueException(Exception ex)
-        => _responses.Enqueue(_ => throw ex);
+        => _responses.Enqueue((_, _) => throw ex);
+
+    /// <summary>The next request gets no answer: it waits until its token is cancelled.</summary>
+    public void EnqueueNoAnswer()
+        => _responses.Enqueue(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
 
     public HttpClient CreateClient(Uri baseAddress)
         => new(this, disposeHandler: false) { BaseAddress = baseAddress };
@@ -59,6 +68,6 @@ public sealed class FakeHttpHandler : HttpMessageHandler
             throw new InvalidOperationException("FakeHttpHandler: no response enqueued.");
         }
 
-        return _responses.Dequeue()(request);
+        return await _responses.Dequeue()(request, cancellationToken);
     }
 }
