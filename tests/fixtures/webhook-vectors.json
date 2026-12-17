@@ -1,0 +1,122 @@
+[
+  {
+    "name": "payment-success",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":2,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000123,\"signature\":\"75652e9c45486056fca268d3469a7dfb5139aed5c176053d79e81e101c1d4ea2\"}",
+    "valid": true
+  },
+  {
+    "name": "payment-success-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":2,\"amount\":\"1.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000123,\"signature\":\"75652e9c45486056fca268d3469a7dfb5139aed5c176053d79e81e101c1d4ea2\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "payment-success-state-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":1,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000123,\"signature\":\"75652e9c45486056fca268d3469a7dfb5139aed5c176053d79e81e101c1d4ea2\"}",
+    "valid": false,
+    "note": "state is signed"
+  },
+  {
+    "name": "payment-cancelled",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":-2,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"payme\",\"timestamp\":1766000000124,\"signature\":\"431a5da8e41ff7e71c9b0d8c7c647ba1179f65e5ae33d954995f500a4d0e9660\"}",
+    "valid": true
+  },
+  {
+    "name": "payment-cancelled-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":-2,\"amount\":\"1.00\",\"external_id\":\"inv-15\",\"provider\":\"payme\",\"timestamp\":1766000000124,\"signature\":\"431a5da8e41ff7e71c9b0d8c7c647ba1179f65e5ae33d954995f500a4d0e9660\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "payment-cancelled-state-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":15,\"payment_id\":77,\"state\":2,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"payme\",\"timestamp\":1766000000124,\"signature\":\"431a5da8e41ff7e71c9b0d8c7c647ba1179f65e5ae33d954995f500a4d0e9660\"}",
+    "valid": false,
+    "note": "state is signed"
+  },
+  {
+    "name": "payment-string-ids",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":\"15\",\"payment_id\":\"77\",\"state\":2,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000125,\"signature\":\"b6f1b475d8fe707bc304566d9abdb99892e239a2c05265dcce9b4756d0b84263\"}",
+    "valid": true
+  },
+  {
+    "name": "payment-string-ids-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":\"15\",\"payment_id\":\"77\",\"state\":2,\"amount\":\"1.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000125,\"signature\":\"b6f1b475d8fe707bc304566d9abdb99892e239a2c05265dcce9b4756d0b84263\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "payment-string-ids-state-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":\"15\",\"payment_id\":\"77\",\"state\":1,\"amount\":\"990.00\",\"external_id\":\"inv-15\",\"provider\":\"click\",\"timestamp\":1766000000125,\"signature\":\"b6f1b475d8fe707bc304566d9abdb99892e239a2c05265dcce9b4756d0b84263\"}",
+    "valid": false,
+    "note": "state is signed"
+  },
+  {
+    "name": "payment-null-external-id",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":16,\"payment_id\":78,\"state\":2,\"amount\":\"50000.50\",\"external_id\":null,\"provider\":null,\"timestamp\":1766000000126,\"signature\":\"bcdc513000ffd6e6fd9bbed46a850c81e2422fef5f9f4fab27dc640ca565c72f\"}",
+    "valid": true
+  },
+  {
+    "name": "payment-null-external-id-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":16,\"payment_id\":78,\"state\":2,\"amount\":\"1.00\",\"external_id\":null,\"provider\":null,\"timestamp\":1766000000126,\"signature\":\"bcdc513000ffd6e6fd9bbed46a850c81e2422fef5f9f4fab27dc640ca565c72f\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "payment-null-external-id-state-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"order_id\":16,\"payment_id\":78,\"state\":1,\"amount\":\"50000.50\",\"external_id\":null,\"provider\":null,\"timestamp\":1766000000126,\"signature\":\"bcdc513000ffd6e6fd9bbed46a850c81e2422fef5f9f4fab27dc640ca565c72f\"}",
+    "valid": false,
+    "note": "state is signed"
+  },
+  {
+    "name": "subscription-charged",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.charged\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000127,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":91,\"card_id\":\"card-1\",\"amount\":\"49000.00\",\"status\":\"success\",\"signature\":\"2217aa72853151fc093425a9013d6cebb552ca6437afd17a4a02f2e3c79b9433\"}",
+    "valid": true
+  },
+  {
+    "name": "subscription-charged-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.charged\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000127,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":91,\"card_id\":\"card-1\",\"amount\":\"1.00\",\"status\":\"success\",\"signature\":\"2217aa72853151fc093425a9013d6cebb552ca6437afd17a4a02f2e3c79b9433\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "subscription-charged-event-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.refunded\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000127,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":91,\"card_id\":\"card-1\",\"amount\":\"49000.00\",\"status\":\"success\",\"signature\":\"2217aa72853151fc093425a9013d6cebb552ca6437afd17a4a02f2e3c79b9433\"}",
+    "valid": false,
+    "note": "event is signed"
+  },
+  {
+    "name": "subscription-charge-failed",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.charge_failed\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000128,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":null,\"card_id\":\"card-1\",\"amount\":\"49000.00\",\"status\":\"failed\",\"signature\":\"997a8e85ed04a2abff8fd89ca722cef8cd0743f79c790e9607dfed568abae83c\"}",
+    "valid": true
+  },
+  {
+    "name": "subscription-charge-failed-amount-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.charge_failed\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000128,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":null,\"card_id\":\"card-1\",\"amount\":\"1.00\",\"status\":\"failed\",\"signature\":\"997a8e85ed04a2abff8fd89ca722cef8cd0743f79c790e9607dfed568abae83c\"}",
+    "valid": true,
+    "note": "amount is not signed"
+  },
+  {
+    "name": "subscription-charge-failed-event-tampered",
+    "secret": "whsec-test-ünicode-k3y",
+    "body": "{\"event\":\"subscription.charged\",\"external_order_id\":\"sub-ord-9\",\"timestamp\":1766000000128,\"external_user_id\":\"u-1\",\"subscription_id\":5,\"payment_id\":null,\"card_id\":\"card-1\",\"amount\":\"49000.00\",\"status\":\"failed\",\"signature\":\"997a8e85ed04a2abff8fd89ca722cef8cd0743f79c790e9607dfed568abae83c\"}",
+    "valid": false,
+    "note": "event is signed"
+  }
+]

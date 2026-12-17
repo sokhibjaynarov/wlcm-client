@@ -1,0 +1,109 @@
+[
+  {
+    "name": "get-no-query",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "GET",
+    "path": "/api/v1/partners/me",
+    "query": [],
+    "timestamp_ms": 1766000000123,
+    "body": "",
+    "canonical_path": "/api/v1/partners/me",
+    "signature": "cf229d211d74a922417dd2a74a97bd81efed2b624058619a06dd9b9dfb193919"
+  },
+  {
+    "name": "get-sorted-query",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "GET",
+    "path": "/api/v1/integrations/orders/15/status",
+    "query": [
+      [
+        "payment_id",
+        "1"
+      ],
+      [
+        "external_id",
+        "probe"
+      ]
+    ],
+    "timestamp_ms": 1766000000124,
+    "body": "",
+    "canonical_path": "/api/v1/integrations/orders/15/status?external_id=probe&payment_id=1",
+    "signature": "37c3ecbf824213330b817f020819384b476c2582fcae63c6f8e6d5a92d1d6749"
+  },
+  {
+    "name": "get-query-space-cyrillic",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "GET",
+    "path": "/api/v1/integrations/orders",
+    "query": [
+      [
+        "external_id",
+        "inv 42 Тест"
+      ]
+    ],
+    "timestamp_ms": 1766000000125,
+    "body": "",
+    "canonical_path": "/api/v1/integrations/orders?external_id=inv+42+%D0%A2%D0%B5%D1%81%D1%82",
+    "signature": "5dfe8999ec2aca91d15721d84567476d80391224395e692991970ead0f1fe41e"
+  },
+  {
+    "name": "get-query-reserved",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "GET",
+    "path": "/api/v1/integrations/orders",
+    "query": [
+      [
+        "external_id",
+        "a&b=c+d"
+      ]
+    ],
+    "timestamp_ms": 1766000000126,
+    "body": "",
+    "canonical_path": "/api/v1/integrations/orders?external_id=a%26b%3Dc%2Bd",
+    "signature": "9776bc7d9a43407e5762212e791c2ac15c765066d2c0c0e97734d176d033f777"
+  },
+  {
+    "name": "post-json",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "POST",
+    "path": "/api/v1/integrations/orders",
+    "query": [],
+    "timestamp_ms": 1766000000127,
+    "body": "{\"amount\":50000,\"external_id\":\"inv-1\"}",
+    "canonical_path": "/api/v1/integrations/orders",
+    "signature": "3c4fc124f5318b9d67e8311ea9fb75598b02fc4c515d7a3b9bc57f9170e1885d"
+  },
+  {
+    "name": "post-empty-body",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "POST",
+    "path": "/api/v1/integrations/orders/15/cancel",
+    "query": [],
+    "timestamp_ms": 1766000000128,
+    "body": "",
+    "canonical_path": "/api/v1/integrations/orders/15/cancel",
+    "signature": "2fc3217d6d7ceefacfbe077a1d8d6083bd9fae01fb4f7de3e6406b779cb4edee"
+  },
+  {
+    "name": "post-unicode-body",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "POST",
+    "path": "/api/v1/integrations/checkout",
+    "query": [],
+    "timestamp_ms": 1766000000129,
+    "body": "{\"description\":\"Obuna — dekabr\"}",
+    "canonical_path": "/api/v1/integrations/checkout",
+    "signature": "76c3376e3a15c41cb42c7883cddadcdd02455cb200c59094ad48e95cc47f08fc"
+  },
+  {
+    "name": "delete-no-body",
+    "secret": "test-secret-ünicode-s3cr3t",
+    "method": "DELETE",
+    "path": "/api/v1/subscriptions/7",
+    "query": [],
+    "timestamp_ms": 1766000000130,
+    "body": "",
+    "canonical_path": "/api/v1/subscriptions/7",
+    "signature": "0cce67192d2dbf29fd385700c29a5f2078ca91a672894e1ab7dd598f4fca527d"
+  }
+]
