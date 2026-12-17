@@ -98,15 +98,15 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
     {
         try
         {
-            return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            return await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             throw new WlcmApiException(method, path, null, null, null, outcomeUnknownOnFailure, ex);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            // HttpClient timeout, not the caller's cancellation.
+            // HttpClient timeout (covers the buffered body too), not the caller's cancellation.
             throw new WlcmApiException(method, path, null, null, null, outcomeUnknownOnFailure, ex);
         }
     }

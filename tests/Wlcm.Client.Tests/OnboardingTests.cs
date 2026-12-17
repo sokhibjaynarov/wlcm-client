@@ -55,4 +55,40 @@ public class OnboardingTests
     [InlineData("<html>", null)]
     public void ErrorParser_PicksCode(string body, string? expected)
         => Assert.Equal(expected, WlcmErrorParser.Parse(Encoding.UTF8.GetBytes(body)));
+
+    private sealed class ThrowingContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => throw new IOException("connection reset");
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = -1;
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task Register_BodyReadFails_OutcomeUnknown_WithoutToken()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, configure: r => r.Content = new ThrowingContent());
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+                .RegisterAsync("tok-SECRET", "Preppa", "/api/v1/partners/onboarding/", TestContext.Current.CancellationToken));
+        Assert.True(ex.OutcomeUnknown);
+        Assert.DoesNotContain("tok-SECRET", ex.ToString());
+    }
+
+    [Fact]
+    public async Task ResolvePath_BodyReadFails_OutcomeKnown_WithoutToken()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, configure: r => r.Content = new ThrowingContent());
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+                .ResolvePathAsync("tok-SECRET", TestContext.Current.CancellationToken));
+        Assert.False(ex.OutcomeUnknown);
+        Assert.DoesNotContain("tok-SECRET", ex.ToString());
+    }
 }
