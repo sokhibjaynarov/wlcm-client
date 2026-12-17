@@ -1,6 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using Wlcm.Checkout;
+using Wlcm.Fiscalization;
 using Wlcm.Orders;
 using Wlcm.Partner;
+using Wlcm.Split;
 using Wlcm.Subscriptions;
 using Wlcm.Webhooks;
 
@@ -23,4 +26,12 @@ public interface IWlcmClient
 
     /// <summary>Webhook registration and the delivery log.</summary>
     IWlcmWebhooks Webhooks { get; }
+
+    /// <summary>Fiscal receipts. Experimental: money units are unconfirmed.</summary>
+    [Experimental("WLCM0001")]
+    IWlcmFiscalization Fiscalization { get; }
+
+    /// <summary>Splitting a payment between recipients. Experimental: money units are unconfirmed.</summary>
+    [Experimental("WLCM0001")]
+    IWlcmSplit Split { get; }
 }

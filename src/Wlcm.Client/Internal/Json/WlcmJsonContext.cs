@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using Wlcm.Checkout;
+using Wlcm.Fiscalization;
 using Wlcm.Onboarding;
 using Wlcm.Orders;
 using Wlcm.Partner;
+using Wlcm.Split;
 using Wlcm.Subscriptions;
 using Wlcm.Webhooks;
 
@@ -34,4 +36,9 @@ namespace Wlcm;
 [JsonSerializable(typeof(UpdateWebhookBody))]
 [JsonSerializable(typeof(WlcmWebhook))]
 [JsonSerializable(typeof(WlcmWebhookDeliveryPage))]
+[JsonSerializable(typeof(RegisterFiscalBody))]
+[JsonSerializable(typeof(WlcmFiscalReceipt))]
+[JsonSerializable(typeof(WlcmFiscalRegistration))]
+[JsonSerializable(typeof(SplitBody))]
+[JsonSerializable(typeof(WlcmSplitResult))]
 internal sealed partial class WlcmJsonContext : JsonSerializerContext;
