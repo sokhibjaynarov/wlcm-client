@@ -11,4 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../Wlcm.Client/Wlcm.Client.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>
