@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -59,23 +60,107 @@ public class DependencyInjectionTests
         Assert.Equal("https://api.wlcm.uz/api/v1/partners/me", h.Requests[1].Uri.ToString());
     }
 
+    /// <summary>An in-memory configuration provider whose values change and raise a reload, like a reloaded file.</summary>
+    private sealed class ReloadableProvider : ConfigurationProvider, IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => this;
+
+        public void SetAndReload(string key, string value)
+        {
+            Set(key, value);
+            OnReload();
+        }
+    }
+
     [Fact]
-    public async Task AddWlcm_KeyRotation_UsesNewKeyNextRequest()
+    public async Task AddWlcm_ConfigurationReload_UsesNewKeyNextRequest()
     {
         var h = new FakeHttpHandler();
         h.Enqueue(HttpStatusCode.OK, PartnerJson);
         h.Enqueue(HttpStatusCode.OK, PartnerJson);
-        var key = "k1";
-        await using var sp = Build(h, o => { o.ApiKey = key; o.ApiSecret = "s1"; });
+        var provider = new ReloadableProvider();
+        provider.Set("Wlcm:ApiKey", "k1");
+        provider.Set("Wlcm:ApiSecret", "s1");
+        var configuration = new ConfigurationBuilder().Add(provider).Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWlcm(configuration.GetSection("Wlcm")).ConfigurePrimaryHttpMessageHandler(() => h);
+        await using var sp = services.BuildServiceProvider();
         var client = sp.GetRequiredService<IWlcmClient>();
 
         await client.Partner.GetMeAsync(TestContext.Current.CancellationToken);
-        key = "k2";
-        sp.GetRequiredService<IOptionsMonitorCache<WlcmOptions>>().Clear();
+        provider.SetAndReload("Wlcm:ApiKey", "k2");
         await client.Partner.GetMeAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("k1", h.Requests[0].Headers["X-API-Key"]);
         Assert.Equal("k2", h.Requests[1].Headers["X-API-Key"]);
+    }
+
+    [Fact]
+    public async Task AddWlcm_Configuration_ReadsEveryKey()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, PartnerJson);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Wlcm:Environment"] = "production",
+            ["Wlcm:ApiKey"] = "cfg-key",
+            ["Wlcm:ApiSecret"] = "cfg-secret",
+            ["Wlcm:BaseAddress"] = "https://proxy.example.uz/",
+            ["Wlcm:Timeout"] = "00:00:12",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWlcm(configuration.GetSection("Wlcm")).ConfigurePrimaryHttpMessageHandler(() => h);
+        await using var sp = services.BuildServiceProvider();
+
+        var options = sp.GetRequiredService<IOptionsMonitor<WlcmOptions>>().CurrentValue;
+        Assert.Equal(WlcmEnvironment.Production, options.Environment);
+        Assert.Equal("cfg-key", options.ApiKey);
+        Assert.Equal("cfg-secret", options.ApiSecret);
+        Assert.Equal(new Uri("https://proxy.example.uz/"), options.BaseAddress);
+        Assert.Equal(TimeSpan.FromSeconds(12), options.Timeout);
+
+        await sp.GetRequiredService<IWlcmClient>().Partner.GetMeAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("https://proxy.example.uz/api/v1/partners/me", h.Requests[0].Uri.ToString());
+        Assert.Equal("cfg-key", h.Requests[0].Headers["X-API-Key"]);
+    }
+
+    [Fact]
+    public async Task AddWlcm_Configuration_EmptySection_UsesDefaults()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddWlcm(configuration.GetSection("Wlcm"));
+        await using var sp = services.BuildServiceProvider();
+
+        var options = sp.GetRequiredService<IOptionsMonitor<WlcmOptions>>().CurrentValue;
+        Assert.Equal(WlcmEnvironment.Sandbox, options.Environment);
+        Assert.Equal("", options.ApiKey);
+        Assert.Null(options.BaseAddress);
+        Assert.Equal(TimeSpan.FromSeconds(30), options.Timeout);
+    }
+
+    [Theory]
+    [InlineData("Environment", "Staging-VALUE")]
+    [InlineData("Environment", "1")]
+    [InlineData("Environment", "Sandbox,Production")]
+    [InlineData("BaseAddress", "not a uri VALUE")]
+    [InlineData("BaseAddress", "http://VALUE.wlcm.uz/")]
+    [InlineData("Timeout", "VALUE")]
+    [InlineData("Timeout", "-00:00:01")]
+    [InlineData("ApiSecret", "")]
+    public async Task AddWlcm_Configuration_InvalidValue_FailsOnStart(string key, string value)
+    {
+        var values = new Dictionary<string, string?> { ["Wlcm:ApiKey"] = "k", ["Wlcm:ApiSecret"] = "s", [$"Wlcm:{key}"] = value };
+        using var host = new HostBuilder()
+            .ConfigureAppConfiguration(c => c.AddInMemoryCollection(values))
+            .ConfigureServices((context, s) => s.AddWlcm(context.Configuration.GetSection("Wlcm")))
+            .Build();
+        var ex = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains(key == "ApiSecret" ? "ApiKey" : key, ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("VALUE", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

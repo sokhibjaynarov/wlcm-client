@@ -8,7 +8,7 @@ internal sealed class WlcmOptionsValidator : IValidateOptions<WlcmOptions>
     public ValidateOptionsResult Validate(string? name, WlcmOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        List<string>? failures = null;
+        List<string>? failures = options.ConfigurationErrors is { } configurationErrors ? [.. configurationErrors] : null;
 
         if (string.IsNullOrEmpty(options.ApiKey) != string.IsNullOrEmpty(options.ApiSecret))
         {

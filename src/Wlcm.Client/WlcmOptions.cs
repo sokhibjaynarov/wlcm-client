@@ -17,4 +17,9 @@ public sealed class WlcmOptions
 
     /// <summary>Per-request timeout. Default: 30 seconds.</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Configuration values that could not be parsed; reported by the validator, never with the value.</summary>
+    internal List<string>? ConfigurationErrors { get; private set; }
+
+    internal void AddConfigurationError(string message) => (ConfigurationErrors ??= []).Add(message);
 }
