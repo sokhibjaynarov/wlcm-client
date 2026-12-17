@@ -90,9 +90,25 @@ public class SplitTests
             WlcmSplitRecipient.Percent(2, WlcmSplitRecipientType.Brand, 39.5m));
 
         Assert.Equal(
-            """{"recipients":[{"recipient_id":1,"recipient_type":"brand","split_type":"percent","percent":60.5,"description":"main","items":[{"title":"x","price":100,"count":1}],"send_ofd":true},{"recipient_id":2,"recipient_type":"brand","split_type":"percent","percent":39.5,"send_ofd":false}]}""",
+            """{"recipients":[{"recipient_id":1,"recipient_type":"brand","split_type":"percent","amount":60.5,"description":"main","items":[{"title":"x","price":100,"count":1}],"send_ofd":true},{"recipient_id":2,"recipient_type":"brand","split_type":"percent","amount":39.5,"send_ofd":false}]}""",
             Encoding.UTF8.GetString(h.Requests[0].Body));
         Assert.Equal(60m, result.Splits[0].PercentValue);
+    }
+
+    [Fact]
+    public async Task Split_Percent_SendsPercentageInAmount()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, ResultJson);
+        await Create(TestClients.Create(h),
+            WlcmSplitRecipient.Percent(11, WlcmSplitRecipientType.Partner, 60),
+            WlcmSplitRecipient.Percent(12, WlcmSplitRecipientType.Brand, 40));
+
+        var body = Encoding.UTF8.GetString(h.Requests[0].Body);
+        Assert.Equal(
+            """{"recipients":[{"recipient_id":11,"recipient_type":"partner","split_type":"percent","amount":60,"send_ofd":false},{"recipient_id":12,"recipient_type":"brand","split_type":"percent","amount":40,"send_ofd":false}]}""",
+            body);
+        Assert.DoesNotContain("\"percent\":", body);
     }
 
     [Fact]

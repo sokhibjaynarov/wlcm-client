@@ -39,7 +39,7 @@ internal sealed class WlcmSplitClient(WlcmTransport transport) : IWlcmSplit
 
         var bodies = recipients
             .Select(r => new SplitRecipientBody(
-                r.RecipientId, r.Type, isPercent ? "percent" : "fixed", r.Amount, r.PercentShare, r.Description, r.Items, r.SendOfd))
+                r.RecipientId, r.Type, isPercent ? "percent" : "fixed", Normalize(isPercent ? r.PercentShare!.Value : r.Amount!.Value.Som), r.Description, r.Items, r.SendOfd))
             .ToList();
         var body = JsonSerializer.SerializeToUtf8Bytes(new SplitBody(bodies), WlcmJsonContext.Default.SplitBody);
         return transport.SendAsync(HttpMethod.Post, WlcmPaths.Split(paymentId), body, WlcmJsonContext.Default.WlcmSplitResult, ct);
@@ -47,4 +47,7 @@ internal sealed class WlcmSplitClient(WlcmTransport transport) : IWlcmSplit
 
     public Task<WlcmSplitResult> GetAsync(long paymentId, CancellationToken ct = default)
         => transport.SendAsync(HttpMethod.Get, WlcmPaths.Split(paymentId), null, WlcmJsonContext.Default.WlcmSplitResult, ct);
+
+    // WLCM carries the percentage (percent split) or so'm (fixed split) in `amount`; drop trailing zeros: 60.00 -> 60.
+    private static decimal Normalize(decimal value) => value / 1.000000000000000000000000000000m;
 }

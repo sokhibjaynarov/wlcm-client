@@ -134,8 +134,7 @@ internal sealed record SplitRecipientBody(
     long RecipientId,
     WlcmSplitRecipientType RecipientType,
     string SplitType,
-    [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount? Amount,
-    decimal? Percent,
+    decimal? Amount,
     string? Description,
     IReadOnlyList<WlcmFiscalItem>? Items,
     bool SendOfd);
