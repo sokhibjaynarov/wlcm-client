@@ -225,10 +225,11 @@ public class WebhookParserTests
             $$"""{"event":{{eventName}},"external_order_id":{{externalOrderId}},"subscription_id":3,"timestamp":1000,"signature":"{{sig}}"}"""));
     }
 
-    // Only an "event" that names a subscription event makes the body a subscription webhook.
+    // A body with the payment's signed fields is a payment, whatever else it carries.
 
     [Theory]
     [InlineData("\"payment.success\"")]
+    [InlineData("\"subscription.charged\"")]
     [InlineData("\"\"")]
     [InlineData("null")]
     [InlineData("true")]
@@ -242,14 +243,27 @@ public class WebhookParserTests
         Assert.True(e.IsSuccess);
     }
 
+    [Fact]
+    public void Parse_EventOfAnotherFamily_SignedLikeASubscriptionEvent_IsDelivered()
+    {
+        // A new event family must reach the handler (which ignores what it does not know), not be answered 401:
+        // WLCM does not retry a 401.
+        var sig = Hmac("k", "o-1:card.attached:1000");
+        var e = Assert.IsType<WlcmSubscriptionEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":"card.attached","external_order_id":"o-1","timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal("card.attached", e.Event.Value);
+        Assert.Equal("o-1", e.ExternalOrderId);
+    }
+
     [Theory]
     [InlineData("15", "77:2")]
     [InlineData("15:77", "2")]
+    [InlineData("15:None", "1")]
     public void Parse_PaymentSignatureReplayedAsSubscriptionEvent_Refused(string externalOrderId, string eventName)
     {
         // A captured payment webhook is signed over "15:77:2:1000"; the same text also reads as
         // {external_order_id}:{event}:{timestamp} of a made-up subscription event.
-        var sig = Hmac("k", "15:77:2:1000");
+        var sig = Hmac("k", $"{externalOrderId}:{eventName}:1000");
         var error = ErrorOf(
             $$"""{"event":"{{eventName}}","external_order_id":"{{externalOrderId}}","subscription_id":5,"status":"success","timestamp":1000,"signature":"{{sig}}"}""");
         Assert.Equal(WlcmWebhookError.MissingSignedField, error);

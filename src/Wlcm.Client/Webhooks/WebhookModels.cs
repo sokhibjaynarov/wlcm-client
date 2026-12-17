@@ -13,7 +13,9 @@ public sealed record UpdateWebhookRequest(Uri? Url = null, bool? IsActive = null
 /// <param name="Id">Webhook ID.</param>
 /// <param name="Url">Delivery URL.</param>
 /// <param name="SecretKey">The signing secret, if WLCM returns it. Never logged or printed.</param>
-/// <param name="Events">Subscribed event names.</param>
+/// <param name="Events">
+/// Subscribed event names; an empty list means every event. <see langword="null"/> when WLCM sends none.
+/// </param>
 /// <param name="IsActive">Whether deliveries are enabled.</param>
 /// <param name="LastTriggeredAt">Last delivery attempt time.</param>
 /// <param name="LastStatusCode">HTTP status of the last delivery.</param>
@@ -22,7 +24,7 @@ public sealed record WlcmWebhook(
     [property: JsonRequired] long Id,
     [property: JsonRequired] Uri Url,
     string? SecretKey,
-    [property: JsonRequired] IReadOnlyList<string> Events,
+    IReadOnlyList<string>? Events,
     bool IsActive,
     DateTimeOffset? LastTriggeredAt,
     int? LastStatusCode,

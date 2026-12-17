@@ -51,8 +51,8 @@ internal static class WlcmConfigurationReader
 
         if (NonEmpty(section, nameof(WlcmOptions.Timeout)) is { } timeout)
         {
-            // TimeSpan.Parse reads a bare number as days ("30" is 30 days): insist on the h:mm:ss form.
-            if (timeout.Contains(':', StringComparison.Ordinal) && TimeSpan.TryParse(timeout, CultureInfo.InvariantCulture, out var parsed))
+            // TimeSpan.Parse reads "30" as 30 days and "00:05" as five minutes: insist on hours:minutes:seconds.
+            if (timeout.Count(c => c == ':') >= 2 && TimeSpan.TryParse(timeout, CultureInfo.InvariantCulture, out var parsed))
             {
                 options.Timeout = parsed;
             }

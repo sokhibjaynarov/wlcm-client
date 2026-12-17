@@ -76,6 +76,13 @@ internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> crede
             content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
             request.Content = content;
         }
+        else if (isWrite)
+        {
+            // An empty content, never none. When a pooled connection drops before the answer, SocketsHttpHandler sends
+            // a request that has no content again on a new connection, whatever its method: a second activate or
+            // refund. A request with a content, even an empty one, is not resent.
+            request.Content = new ByteArrayContent([]);
+        }
 
         var started = Stopwatch.GetTimestamp();
         HttpResponseMessage response;

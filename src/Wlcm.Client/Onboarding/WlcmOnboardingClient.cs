@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
@@ -6,20 +7,6 @@ namespace Wlcm.Onboarding;
 internal sealed record OnboardingValidationResponse(bool Valid);
 
 internal sealed record OnboardingRegisterRequest(string Name);
-
-internal sealed record OnboardingRegisterResponse(
-    long Id,
-    string? Name,
-    [property: System.Text.Json.Serialization.JsonRequired] string ApiKey,
-    [property: System.Text.Json.Serialization.JsonRequired] string ApiSecret)
-{
-    // The key and the secret stay out of logs and exception texts.
-    private bool PrintMembers(System.Text.StringBuilder builder)
-    {
-        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Id = {Id}, Name = {Name}, ApiKey = ***, ApiSecret = ***");
-        return true;
-    }
-}
 
 /// <summary>
 /// Exchanges a WLCM onboarding token for API credentials. For the onboarding tool, not for app runtime.
@@ -91,16 +78,50 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
             throw Failure("POST", path, response, body);
         }
 
-        var parsed = Deserialize(body, WlcmJsonContext.Default.OnboardingRegisterResponse);
-        if (parsed is null || string.IsNullOrEmpty(parsed.ApiKey) || string.IsNullOrEmpty(parsed.ApiSecret))
-        {
-            // The partner may have been created; the secret is lost, so the outcome is unknown to the caller.
-            throw new WlcmApiException("POST", path, response.StatusCode, InvalidResponse, null, outcomeUnknown: true);
-        }
-
-        // WLCM shows the secret once: an answer that carries it is never refused over the echoed name.
-        return new WlcmOnboardingResult(parsed.Id, parsed.Name ?? name, new WlcmCredentials(parsed.ApiKey, parsed.ApiSecret));
+        // The partner may have been created; without the secret the outcome is unknown to the caller.
+        return ReadRegistration(body, name)
+            ?? throw new WlcmApiException("POST", path, response.StatusCode, InvalidResponse, null, outcomeUnknown: true);
     }
+
+    /// <summary>
+    /// Reads the registration answer by hand. WLCM shows the secret once, so only the key and the secret decide:
+    /// an id or a name that is missing or has another shape never costs the credentials.
+    /// </summary>
+    private static WlcmOnboardingResult? ReadRegistration(byte[] body, string requestedName)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || Text(root, "api_key") is not { } apiKey
+                || Text(root, "api_secret") is not { } apiSecret)
+            {
+                return null;
+            }
+
+            long? id = root.TryGetProperty("id", out var idElement)
+                ? idElement.ValueKind switch
+                {
+                    JsonValueKind.Number when idElement.TryGetInt64(out var number) => number,
+                    JsonValueKind.String when long.TryParse(idElement.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) => number,
+                    _ => null,
+                }
+                : null;
+            return new WlcmOnboardingResult(id, Text(root, "name") ?? requestedName, new WlcmCredentials(apiKey, apiSecret));
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            // Not JSON, or a string that is not valid text.
+            return null;
+        }
+    }
+
+    /// <summary>A non-empty string property, or <see langword="null"/>.</summary>
+    private static string? Text(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
+            ? text
+            : null;
 
     private static string WithToken(string path, string token)
         => $"{path.TrimStart('/')}?token={Uri.EscapeDataString(token)}";

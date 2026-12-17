@@ -28,8 +28,10 @@ public static class WlcmServiceCollectionExtensions
     /// <para>
     /// The package never retries, and a write is sent once: a retry handler added to this client (or to every client)
     /// cannot send a write a second time; that call fails with <see cref="WlcmApiException.OutcomeUnknown"/>. If you
-    /// add a resilience handler, disable it for unsafe methods (<c>DisableForUnsafeHttpMethods()</c>). The client does
-    /// not follow redirects, also with a primary handler of your own.
+    /// add a resilience handler, disable it for unsafe methods (<c>DisableForUnsafeHttpMethods()</c>), and do not add
+    /// a hedging handler. Redirects are switched off on a <see cref="SocketsHttpHandler"/> or
+    /// <see cref="HttpClientHandler"/> primary handler, also one of your own; a primary handler of any other type
+    /// must not follow redirects itself.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
@@ -59,7 +61,9 @@ public static class WlcmServiceCollectionExtensions
     /// The client reads the options on every request and they are rebuilt when the configuration reloads, so a new
     /// key applies to the next request without a restart. The package never retries and sends a write once, whatever
     /// retry handler is added; if you add a resilience handler, disable it for unsafe methods
-    /// (<c>DisableForUnsafeHttpMethods()</c>). The client does not follow redirects.
+    /// (<c>DisableForUnsafeHttpMethods()</c>), and do not add a hedging handler. Redirects are switched off on a
+    /// <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> primary handler, also one of your own; a
+    /// primary handler of any other type must not follow redirects itself.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
@@ -106,8 +110,8 @@ public static class WlcmServiceCollectionExtensions
 
     /// <summary>
     /// The last step of building the handler chain: a write is sent once whatever retry handler sits above, and the
-    /// signed request never follows a redirect (the signature covers the path, and the key must not travel to
-    /// another address).
+    /// two primary handler types of .NET stop following redirects (the signature covers the path, and the key must
+    /// not travel to another address). A primary handler of another type is left as it is.
     /// </summary>
     private static void SealPipeline(HttpMessageHandlerBuilder builder)
     {

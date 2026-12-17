@@ -74,6 +74,22 @@ public class OnboardingTests
         Assert.Equal(new WlcmOnboardingResult(7, "Preppa", new WlcmCredentials("k1", "s1")), r);
     }
 
+    [Theory]
+    [InlineData("""{"id": null, "name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"id": {"value": 7}, "name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"id": "7", "name": ["Preppa"], "api_key": "k1", "api_secret": "s1"}""", 7L)]
+    public async Task Register_AnswerWithUnreadableIdOrName_StillReturnsTheCredentials(string body, long? id)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var r = await new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+            .RegisterAsync("tok", "Preppa", "/api/v1/partners/onboarding/", TestContext.Current.CancellationToken);
+        Assert.Equal(id, r.Id);
+        Assert.Equal("Preppa", r.Name);
+        Assert.Equal(new WlcmCredentials("k1", "s1"), r.Credentials);
+    }
+
     private sealed class RejectedException() : Exception("rejected-marker");
 
     [Fact]
@@ -206,15 +222,5 @@ public class OnboardingTests
                 .ResolvePathAsync("tok", TestContext.Current.CancellationToken));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.StatusCode);
         Assert.False(ex.OutcomeUnknown);
-    }
-
-    [Fact]
-    public void RegisterResponse_ToString_MasksSecret()
-    {
-        var text = new OnboardingRegisterResponse(7, "Preppa", "KEY-k1", "SECRET-s1").ToString();
-        Assert.DoesNotContain("SECRET-s1", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("KEY-k1", text, StringComparison.Ordinal);
-        Assert.Contains("ApiSecret = ***", text, StringComparison.Ordinal);
-        Assert.Contains("Preppa", text, StringComparison.Ordinal);
     }
 }

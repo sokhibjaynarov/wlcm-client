@@ -73,7 +73,7 @@ try
 
     var result = await client.RegisterAsync(token, name, path);
     Console.WriteLine();
-    Console.WriteLine($"id:         {result.Id}");
+    Console.WriteLine($"id:         {result.Id?.ToString() ?? "(javobda yo'q)"}");
     Console.WriteLine($"name:       {result.Name}");
     Console.WriteLine($"api_key:    {result.Credentials.ApiKey}");
     Console.WriteLine($"api_secret: {result.Credentials.ApiSecret}");

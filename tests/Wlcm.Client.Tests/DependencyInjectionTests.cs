@@ -151,6 +151,7 @@ public class DependencyInjectionTests
     [InlineData("Timeout", "VALUE")]
     [InlineData("Timeout", "-00:00:01")]
     [InlineData("Timeout", "30")]
+    [InlineData("Timeout", "00:05")]
     [InlineData("Timeout", "1.00:00:00")]
     [InlineData("BaseAddress", "https://gw.example.uz/VALUE/")]
     [InlineData("BaseAddress", "https://gw.example.uz/?VALUE=1")]
