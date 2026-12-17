@@ -13,7 +13,10 @@ public sealed record CreateSubscriptionRequest(string ExternalOrderId, string Ex
 /// <summary>Input for charging a subscription's card.</summary>
 /// <param name="Amount">Amount; whole so'm, greater than zero.</param>
 /// <param name="CardId">The card ID bound in WLCM's web view (the subscription webhook's <c>card_id</c> field).</param>
-/// <param name="ExternalOrderId">Your own charge ID, 1 to 100 characters. Reuse it to retry safely.</param>
+/// <param name="ExternalOrderId">
+/// Your own charge ID, 1 to 100 characters. Reusing it never charges again: WLCM returns the earlier payment, even a
+/// failed one. A new attempt after a declined charge needs a new ID.
+/// </param>
 public sealed record ChargeRequest(UzsAmount Amount, string CardId, string ExternalOrderId);
 
 /// <summary>A subscription.</summary>
@@ -38,7 +41,17 @@ public sealed record WlcmSubscription(
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
 }
 
-/// <summary>The result of a charge. A declined charge is a 2xx answer with a non-success <see cref="Status"/>.</summary>
+/// <summary>
+/// The result of a charge. A 2xx answer is not always a success; read the outcome from the status:
+/// <list type="bullet">
+/// <item><description><see cref="Succeeded"/>: the money was taken.</description></item>
+/// <item><description><see cref="IsDeclined"/>: the charge failed (for example <c>insufficient_funds</c>). Retry later
+/// with a NEW <see cref="ChargeRequest.ExternalOrderId"/>; the same ID returns this failed payment again.</description></item>
+/// <item><description>Neither (<c>pending</c> or a status the package does not know): the outcome is not final. Wait for
+/// the subscription webhook or poll <see cref="IWlcmSubscriptions.GetAsync"/>; never retry with a new ID until the final
+/// status is known, or the card may be charged twice.</description></item>
+/// </list>
+/// </summary>
 /// <param name="SubscriptionId">Subscription ID.</param>
 /// <param name="PaymentId">Subscription payment ID.</param>
 /// <param name="Amount">Amount (so'm on the wire).</param>
@@ -56,6 +69,14 @@ public sealed record WlcmCharge(
     /// <summary>True only when the payment status is <c>success</c>.</summary>
     [JsonIgnore]
     public bool Succeeded => Status == WlcmSubscriptionPaymentStatus.Success;
+
+    /// <summary>
+    /// True only when the payment status is <c>failed</c>: the charge was declined and is final. A new attempt needs a
+    /// new <see cref="ChargeRequest.ExternalOrderId"/>. When both this and <see cref="Succeeded"/> are false the outcome
+    /// is not final yet.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsDeclined => Status == WlcmSubscriptionPaymentStatus.Failed;
 }
 
 /// <summary>The fiscal receipt of a subscription payment.</summary>

@@ -59,8 +59,35 @@ public class SubscriptionsTests
             9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken);
 
         Assert.False(charge.Succeeded);
+        Assert.True(charge.IsDeclined);
         Assert.Equal(WlcmSubscriptionPaymentStatus.Failed, charge.Status);
         Assert.Equal("insufficient_funds", charge.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("processing")]
+    public async Task Charge_PendingOrUnknownStatus_NeitherSucceededNorDeclined(string status)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, $$"""{"subscription_id":9,"payment_id":77,"amount":99000,"status":"{{status}}"}""");
+        var charge = await TestClients.Create(h).Subscriptions.ChargeAsync(
+            9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken);
+
+        Assert.False(charge.Succeeded);
+        Assert.False(charge.IsDeclined);
+    }
+
+    [Fact]
+    public async Task Charge_Success_IsNotDeclined()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"subscription_id":9,"payment_id":77,"amount":99000,"status":"success"}""");
+        var charge = await TestClients.Create(h).Subscriptions.ChargeAsync(
+            9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken);
+
+        Assert.True(charge.Succeeded);
+        Assert.False(charge.IsDeclined);
     }
 
     [Fact]

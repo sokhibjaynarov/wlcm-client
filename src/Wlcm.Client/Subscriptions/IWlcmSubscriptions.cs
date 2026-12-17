@@ -18,15 +18,26 @@ public interface IWlcmSubscriptions
 
     /// <summary>
     /// Activates a subscription and takes the first payment. Do not call it again after
-    /// <see cref="WlcmApiException.OutcomeUnknown"/>: check <see cref="GetAsync"/> or the webhook first.
+    /// <see cref="WlcmApiException.OutcomeUnknown"/> or an <see cref="OperationCanceledException"/>: check
+    /// <see cref="GetAsync"/> or the webhook first.
     /// </summary>
     /// <exception cref="WlcmApiException">The call failed.</exception>
     Task<WlcmSubscription> ActivateAsync(long subscriptionId, CancellationToken ct = default);
 
     /// <summary>
-    /// Charges the bound card. Repeating the call with the SAME <see cref="ChargeRequest.ExternalOrderId"/> is safe;
-    /// a new ID charges the card a second time. A declined charge is a normal result
-    /// (<see cref="WlcmCharge.Succeeded"/> is <c>false</c>), not an exception.
+    /// Charges the bound card. The answer is a normal result, not an exception, whatever the outcome:
+    /// <list type="bullet">
+    /// <item><description>success: <see cref="WlcmCharge.Succeeded"/> is <c>true</c>.</description></item>
+    /// <item><description>declined: <see cref="WlcmCharge.IsDeclined"/> is <c>true</c>. Retry later with a NEW
+    /// <see cref="ChargeRequest.ExternalOrderId"/>.</description></item>
+    /// <item><description><c>pending</c> or an unknown status (both flags <c>false</c>): the outcome is not final. Wait
+    /// for the subscription webhook or <see cref="GetAsync"/>; never retry with a new ID meanwhile.</description></item>
+    /// </list>
+    /// Repeating the call with the SAME <see cref="ChargeRequest.ExternalOrderId"/> never re-attempts the charge: WLCM
+    /// returns the earlier payment, even a failed one. That makes the same ID the safe retry after
+    /// <see cref="WlcmApiException.OutcomeUnknown"/> or an <see cref="OperationCanceledException"/>, both of which
+    /// leave the outcome unknown. A new ID is a new charge: use one only after the earlier payment's final status is
+    /// known.
     /// </summary>
     /// <exception cref="ArgumentException">The request is invalid (nothing is sent).</exception>
     /// <exception cref="WlcmApiException">The call failed.</exception>
