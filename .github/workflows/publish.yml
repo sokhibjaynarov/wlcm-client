@@ -19,11 +19,25 @@ jobs:
       id-token: write # the OIDC token that nuget.org exchanges for a short-lived key; no stored API key
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the check below needs main's history
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      # A published version is permanent: only a full version (v1.2.3, v1.2.3-rc.1) on a commit of main is published.
+      # Without this, a tag such as v1 would be packed as 1.0.0.
       - name: Version from the tag
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a version (expected v1.2.3 or v1.2.3-rc.1)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not on main."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - run: dotnet restore Wlcm.slnx
       - run: dotnet build Wlcm.slnx -c Release --no-restore "-p:Version=$VERSION"
       - run: dotnet test --project tests/Wlcm.Client.Tests -c Release --no-build
