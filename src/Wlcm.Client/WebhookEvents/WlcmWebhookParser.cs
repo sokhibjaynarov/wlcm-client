@@ -46,19 +46,31 @@ public static class WlcmWebhookParser
                 throw new WlcmWebhookException(WlcmWebhookError.MalformedJson);
             }
 
-            if (!root.TryGetProperty("signature", out var signatureElement) || signatureElement.ValueKind != JsonValueKind.String)
+            byte[] expected;
+            byte[] received;
+            bool isSubscription;
+            try
             {
-                throw new WlcmWebhookException(WlcmWebhookError.MissingSignature);
+                if (!root.TryGetProperty("signature", out var signatureElement) || signatureElement.ValueKind != JsonValueKind.String)
+                {
+                    throw new WlcmWebhookException(WlcmWebhookError.MissingSignature);
+                }
+
+                isSubscription = root.TryGetProperty("event", out _);
+                var message = isSubscription
+                    ? string.Join(':', Signed(root, "external_order_id"), Signed(root, "event"), Signed(root, "timestamp"))
+                    : string.Join(':', Signed(root, "order_id"), Signed(root, "payment_id"), Signed(root, "state"), Signed(root, "timestamp"));
+
+                expected = Encoding.ASCII.GetBytes(Convert.ToHexStringLower(
+                    HMACSHA256.HashData(Encoding.UTF8.GetBytes(secretKey), Encoding.UTF8.GetBytes(message))));
+                received = Encoding.UTF8.GetBytes((signatureElement.GetString() ?? string.Empty).ToLowerInvariant());
+            }
+            catch (InvalidOperationException)
+            {
+                // Invalid UTF-8 or a lone surrogate in a string or property name: unauthenticated input.
+                throw new WlcmWebhookException(WlcmWebhookError.MalformedJson);
             }
 
-            var isSubscription = root.TryGetProperty("event", out _);
-            var message = isSubscription
-                ? string.Join(':', Signed(root, "external_order_id"), Signed(root, "event"), Signed(root, "timestamp"))
-                : string.Join(':', Signed(root, "order_id"), Signed(root, "payment_id"), Signed(root, "state"), Signed(root, "timestamp"));
-
-            var expected = Encoding.ASCII.GetBytes(Convert.ToHexStringLower(
-                HMACSHA256.HashData(Encoding.UTF8.GetBytes(secretKey), Encoding.UTF8.GetBytes(message))));
-            var received = Encoding.UTF8.GetBytes((signatureElement.GetString() ?? string.Empty).ToLowerInvariant());
             if (!CryptographicOperations.FixedTimeEquals(expected, received))
             {
                 throw new WlcmWebhookException(WlcmWebhookError.InvalidSignature);

@@ -175,6 +175,27 @@ public class WebhookParserTests
     public void Parse_NotJsonObject_MalformedJson(string body) =>
         Assert.Equal(WlcmWebhookError.MalformedJson, ErrorOf(body));
 
+    private const string Rest = "\"payment_id\":2,\"state\":2,\"amount\":\"1.00\",\"timestamp\":1000";
+
+    public static TheoryData<byte[]> InvalidUtf8Bodies =>
+    [
+        // (a) raw 0xFF 0xFE inside the signature string
+        (byte[])[.. Encoding.UTF8.GetBytes("{\"order_id\":1," + Rest + ",\"signature\":\""), 0xFF, 0xFE, .. "\"}"u8],
+        // (b) lone surrogate escape in the signature
+        Encoding.UTF8.GetBytes("{\"order_id\":1," + Rest + ",\"signature\":\"\\ud800\"}"),
+        // (c) raw 0xC3 inside a signed string value
+        (byte[])[.. Encoding.UTF8.GetBytes("{\"order_id\":\"1"), 0xC3, .. Encoding.UTF8.GetBytes("\"," + Rest + ",\"signature\":\"ab\"}")],
+        // (d) lone low surrogate in a signed string value
+        Encoding.UTF8.GetBytes("{\"order_id\":\"\\udc00\"," + Rest + ",\"signature\":\"ab\"}"),
+        // (e) an unrelated property named with a lone surrogate
+        Encoding.UTF8.GetBytes("{\"\\ud800\":1,\"order_id\":1," + Rest + ",\"signature\":\"ab\"}"),
+    ];
+
+    [Theory, MemberData(nameof(InvalidUtf8Bodies))]
+    public void Parse_InvalidUtf8_MalformedJson(byte[] body) =>
+        Assert.Equal(WlcmWebhookError.MalformedJson,
+            Assert.Throws<WlcmWebhookException>(() => WlcmWebhookParser.Parse(body, "k")).Error);
+
     [Fact]
     public void Parse_NullAndBoolSignedValues_RenderedLikePython()
     {
@@ -280,6 +301,16 @@ public class WebhookParserTests
         };
         var options = new WlcmWebhookParseOptions { MaxAge = TimeSpan.FromSeconds(1) };
         var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(5_000_000));
+        var invalidUtf8 = new[]
+        {
+            (byte[])[.. "{\"order_id\":\"1"u8, 0xC3, .. "\",\"payment_id\":2,\"state\":2,\"timestamp\":1,\"signature\":\"ab\",\"note\":\""u8, .. Encoding.UTF8.GetBytes(marker), .. "\"}"u8],
+        };
+        foreach (var raw in invalidUtf8)
+        {
+            var ex = Assert.Throws<WlcmWebhookException>(() => WlcmWebhookParser.Parse(raw, secret, options, time));
+            Assert.Equal(WlcmWebhookError.MalformedJson, ex.Error);
+            Assert.DoesNotContain(marker, ex.Message + ex, StringComparison.Ordinal);
+        }
         var seen = new HashSet<WlcmWebhookError>();
         foreach (var body in bodies)
         {
