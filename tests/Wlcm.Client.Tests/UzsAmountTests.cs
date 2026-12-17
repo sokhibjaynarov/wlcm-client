@@ -45,6 +45,8 @@ public class UzsAmountTests
     [InlineData(typeof(TiyinNumberConverter), "50000", 50000)]
     [InlineData(typeof(SomNumberConverter), "500.00", 50000)]
     [InlineData(typeof(SomNumberConverter), "66.24", 6624)]
+    [InlineData(typeof(SomNumberConverter), "\"500.00\"", 50000)]
+    [InlineData(typeof(SomNumberConverter), "\"500\"", 50000)]
     [InlineData(typeof(SomStringConverter), "\"10.00\"", 1000)]
     [InlineData(typeof(SomStringConverter), "\"10\"", 1000)]
     public void Converters_Read(Type converter, string json, long tiyin) =>
@@ -56,7 +58,8 @@ public class UzsAmountTests
     [InlineData(typeof(TiyinNumberConverter), "-1")]
     [InlineData(typeof(SomNumberConverter), "1.005")]
     [InlineData(typeof(SomNumberConverter), "-1")]
-    [InlineData(typeof(SomNumberConverter), "\"1\"")]
+    [InlineData(typeof(SomNumberConverter), "\"abc\"")]
+    [InlineData(typeof(SomNumberConverter), "\"1.005\"")]
     [InlineData(typeof(SomStringConverter), "\"1.005\"")]
     [InlineData(typeof(SomStringConverter), "\"abc\"")]
     [InlineData(typeof(SomStringConverter), "10")]

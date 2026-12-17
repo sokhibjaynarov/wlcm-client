@@ -30,7 +30,7 @@ internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> crede
             // Falls through to invalid_response; the body is never put into the exception.
         }
 
-        throw new WlcmApiException(method.Method, path, status, "invalid_response", null, outcomeUnknown: false);
+        throw new WlcmApiException(method.Method, path, status, "invalid_response", null, outcomeUnknown: method != HttpMethod.Get);
     }
 
     public async Task SendAsync(HttpMethod method, string pathAndQuery, byte[]? jsonBody, CancellationToken ct)

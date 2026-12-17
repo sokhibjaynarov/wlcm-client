@@ -147,6 +147,16 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task InvalidBody_On2xxPost_IsOutcomeUnknown()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, "<html>secret-ish</html>");
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() => TestClients.Create(h).Orders.CancelAsync(1, TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
+    [Fact]
     public async Task Exception_HasNoQueryOrBody()
     {
         var h = new FakeHttpHandler();

@@ -29,6 +29,18 @@ public class SubscriptionsTests
     }
 
     [Fact]
+    public async Task Charge_StringAmount_Parses()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"subscription_id":9,"payment_id":77,"amount":"99000.00","status":"success"}""");
+        var charge = await TestClients.Create(h).Subscriptions.ChargeAsync(
+            9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken);
+
+        Assert.True(charge.Succeeded);
+        Assert.Equal(99_000, charge.Amount.WholeSom);
+    }
+
+    [Fact]
     public async Task Charge_FractionalSom_Throws()
     {
         var h = new FakeHttpHandler();
