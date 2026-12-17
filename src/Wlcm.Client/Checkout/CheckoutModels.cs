@@ -6,7 +6,7 @@ namespace Wlcm.Checkout;
 /// <summary>Input for a hosted checkout.</summary>
 /// <param name="Amount">Amount to pay; must be greater than zero.</param>
 /// <param name="ReturnUrl">Where the payer returns after paying.</param>
-/// <param name="Provider">Payment provider. Required; an empty value or <c>card</c> is refused.</param>
+/// <param name="Provider">Payment provider. Required; an empty value or <c>card</c> is refused. Sent trimmed and lower-cased.</param>
 /// <param name="ExternalId">Your own order ID, at most 100 characters (optional).</param>
 public sealed record CreateCheckoutRequest(UzsAmount Amount, Uri ReturnUrl, WlcmProvider Provider, string? ExternalId = null);
 

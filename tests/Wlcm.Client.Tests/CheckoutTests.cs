@@ -31,6 +31,15 @@ public class CheckoutTests
     }
 
     [Fact]
+    public async Task Create_SendsTrimmedLowerCaseProvider()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"order_id":1,"state":1}""");
+        await TestClients.Create(h).Checkout.CreateAsync(Request(new WlcmProvider("  Click ")), TestContext.Current.CancellationToken);
+        Assert.Equal("""{"external_id":"probe-c-1","amount":50000,"payment_provider":"click","return_url":"https://x.uz/r"}""", Body(h.Requests[0]));
+    }
+
+    [Fact]
     public async Task Create_WithoutExternalId_OmitsIt()
     {
         var h = new FakeHttpHandler();

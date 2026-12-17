@@ -53,7 +53,7 @@ public sealed record WlcmWebhookDeliveryPage(
 
 /// <summary>One delivery of an event to a webhook.</summary>
 /// <param name="EventType">Event name.</param>
-/// <param name="Payload">The delivered JSON payload.</param>
+/// <param name="Payload">The delivered JSON payload. Never printed by <c>ToString()</c>.</param>
 /// <param name="Status">Delivery status.</param>
 /// <param name="Attempts">Number of attempts so far.</param>
 /// <param name="ResponseCode">HTTP status your endpoint answered with.</param>
@@ -71,6 +71,15 @@ public sealed record WlcmWebhookDelivery(
     /// <summary>Fields the package does not model.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
+
+    // The payload is a raw webhook body: keep it out of logs and exception texts.
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"EventType = {EventType}, Status = {Status}, Attempts = {Attempts}, ResponseCode = {ResponseCode}, ErrorMessage = {ErrorMessage}, NextRetryAt = {NextRetryAt}");
+        return true;
+    }
 }
 
 internal sealed record CreateWebhookBody(string Url, string SecretKey)

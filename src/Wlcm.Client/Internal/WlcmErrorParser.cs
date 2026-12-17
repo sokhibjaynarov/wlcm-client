@@ -6,7 +6,10 @@ internal static class WlcmErrorParser
 {
     private static readonly string[] TopLevelKeys = ["code", "error", "error_code", "detail"];
 
-    /// <summary>Extracts the error code from an error body, or <c>null</c> when there is none.</summary>
+    /// <summary>
+    /// Extracts the error code from an error body, or <c>null</c> when there is none. Only a code-shaped value counts,
+    /// so a free-text <c>detail</c> is skipped and a later key (or none) supplies the code.
+    /// </summary>
     public static string? Parse(ReadOnlySpan<byte> body)
     {
         try
@@ -42,6 +45,27 @@ internal static class WlcmErrorParser
         }
     }
 
+    /// <summary>
+    /// A string that looks like a code (<c>^[a-z0-9_.-]{1,64}$</c>); free text such as <c>"Not Found"</c> is not a code.
+    /// </summary>
     private static string? AsCode(JsonElement value)
-        => value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+        => value.ValueKind == JsonValueKind.String && value.GetString() is { } text && IsCodeShaped(text) ? text : null;
+
+    private static bool IsCodeShaped(string text)
+    {
+        if (text.Length is 0 or > 64)
+        {
+            return false;
+        }
+
+        foreach (var c in text)
+        {
+            if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '.' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

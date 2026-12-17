@@ -143,6 +143,20 @@ public class WebhooksTests
         Assert.Equal(5, page.Results[0].Payload.GetProperty("order_id").GetInt32());
     }
 
+    [Fact]
+    public async Task Delivery_ToString_OmitsPayload()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"count":1,"next":null,"previous":null,"results":[{"event_type":"payment.success","payload":{"order_id":5,"note":"PAYLOAD-MARKER"},"status":"delivered","attempts":1,"response_code":200,"error_message":null,"next_retry_at":null}]}""");
+        var page = await TestClients.Create(h).Webhooks.GetDeliveriesAsync(7, 5, 10, TestContext.Current.CancellationToken);
+
+        var text = page.Results[0].ToString();
+        Assert.DoesNotContain("PAYLOAD-MARKER", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Payload", text, StringComparison.Ordinal);
+        Assert.Contains("payment.success", text, StringComparison.Ordinal);
+        Assert.Contains("delivered", text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(101, 0)]

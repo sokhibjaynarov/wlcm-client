@@ -11,7 +11,15 @@ internal sealed record OnboardingRegisterResponse(
     long Id,
     string Name,
     string ApiKey,
-    string ApiSecret);
+    string ApiSecret)
+{
+    // The secret stays out of logs and exception texts.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Id = {Id}, Name = {Name}, ApiKey = {ApiKey}, ApiSecret = ***");
+        return true;
+    }
+}
 
 /// <summary>
 /// Exchanges a WLCM onboarding token for API credentials. For the onboarding tool, not for app runtime.
@@ -20,6 +28,8 @@ internal sealed record OnboardingRegisterResponse(
 /// </summary>
 public sealed class WlcmOnboardingClient(HttpClient httpClient)
 {
+    private const string InvalidResponse = "invalid_response";
+
     /// <summary>Finds the onboarding path the server accepts the token on.</summary>
     /// <returns>The first candidate path that answers <c>200</c> with <c>valid: true</c>.</returns>
     /// <exception cref="WlcmApiException">Any other answer, or no candidate exists (<c>404</c>).</exception>
@@ -46,7 +56,7 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
             var parsed = Deserialize(body, WlcmJsonContext.Default.OnboardingValidationResponse);
             if (parsed is null)
             {
-                throw new WlcmApiException("GET", path, response.StatusCode, null, null, outcomeUnknown: false);
+                throw new WlcmApiException("GET", path, response.StatusCode, InvalidResponse, null, outcomeUnknown: false);
             }
 
             if (parsed.Valid)
@@ -84,7 +94,7 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
         if (parsed is null || string.IsNullOrEmpty(parsed.ApiKey) || string.IsNullOrEmpty(parsed.ApiSecret))
         {
             // The partner may have been created; the secret is lost, so the outcome is unknown to the caller.
-            throw new WlcmApiException("POST", path, response.StatusCode, null, null, outcomeUnknown: true);
+            throw new WlcmApiException("POST", path, response.StatusCode, InvalidResponse, null, outcomeUnknown: true);
         }
 
         return new WlcmOnboardingResult(parsed.Id, parsed.Name, new WlcmCredentials(parsed.ApiKey, parsed.ApiSecret));
@@ -114,10 +124,12 @@ public sealed class WlcmOnboardingClient(HttpClient httpClient)
     private static async Task<byte[]> ReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
         => await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
 
+    /// <summary>A non-success answer; same rule as the transport: a 5xx on a POST may have been applied.</summary>
     private static WlcmApiException Failure(string method, string path, HttpResponseMessage response, byte[] body)
     {
         var retryAfter = response.Headers.RetryAfter?.Delta;
-        return new WlcmApiException(method, path, response.StatusCode, WlcmErrorParser.Parse(body), retryAfter, outcomeUnknown: false);
+        var outcomeUnknown = method == "POST" && (int)response.StatusCode >= 500;
+        return new WlcmApiException(method, path, response.StatusCode, WlcmErrorParser.Parse(body), retryAfter, outcomeUnknown);
     }
 
     private static T? Deserialize<T>(byte[] body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
