@@ -485,3 +485,7 @@ $RECYCLE.BIN/
 .env*
 appsettings.*.local.json
 artifacts/
+
+# Internal planning docs and agent workspaces stay local
+docs/superpowers/
+.superpowers/
