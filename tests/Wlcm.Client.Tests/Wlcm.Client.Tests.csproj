@@ -9,6 +9,9 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../fixtures/signing-vectors.json" Link="fixtures/signing-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Wlcm.Client/Wlcm.Client.csproj" />
   </ItemGroup>
 </Project>
