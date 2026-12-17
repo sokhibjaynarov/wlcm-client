@@ -96,10 +96,10 @@ public sealed record WlcmSplitRecipient
 [Experimental("WLCM0001")]
 public sealed record WlcmSplitResult(
     long PaymentId,
-    string SplitType,
+    [property: JsonRequired] string SplitType,
     int TotalRecipients,
     [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount TotalSplitAmount,
-    IReadOnlyList<WlcmSplitEntry> Splits)
+    [property: JsonRequired] IReadOnlyList<WlcmSplitEntry> Splits)
 {
     /// <summary>Fields the package does not model.</summary>
     [JsonExtensionData]
@@ -118,9 +118,9 @@ public sealed record WlcmSplitResult(
 [Experimental("WLCM0001")]
 public sealed record WlcmSplitEntry(
     long Id,
-    string RecipientType,
+    [property: JsonRequired] string RecipientType,
     long RecipientId,
-    string SplitType,
+    [property: JsonRequired] string SplitType,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? PercentValue,
     int State,

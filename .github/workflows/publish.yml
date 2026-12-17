@@ -1,0 +1,54 @@
+name: publish
+
+# Publishes both packages to nuget.org when a version tag (v0.1.0, v1.2.3-preview.1) is pushed.
+# Needs a Trusted Publishing policy on nuget.org for this repository and this file name (publish.yml):
+# https://www.nuget.org/account/trustedpublishing
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that nuget.org exchanges for a short-lived key; no stored API key
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the check below needs main's history
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # A published version is permanent: only a full version (v1.2.3, v1.2.3-rc.1) on a commit of main is published.
+      # Without this, a tag such as v1 would be packed as 1.0.0.
+      - name: Version from the tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a version (expected v1.2.3 or v1.2.3-rc.1)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not on main."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: dotnet restore Wlcm.slnx
+      - run: dotnet build Wlcm.slnx -c Release --no-restore "-p:Version=$VERSION"
+      - run: dotnet test --project tests/Wlcm.Client.Tests -c Release --no-build
+      - run: dotnet pack src/Wlcm.Client -c Release --no-build -o artifacts "-p:Version=$VERSION"
+      - run: dotnet pack src/Wlcm.Client.AspNetCore -c Release --no-build -o artifacts "-p:Version=$VERSION"
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: sokhibjaynarov
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

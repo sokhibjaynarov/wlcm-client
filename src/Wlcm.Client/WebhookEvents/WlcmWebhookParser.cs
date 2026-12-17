@@ -11,10 +11,19 @@ namespace Wlcm;
 /// payment events, or <c>{external_order_id}:{event}:{timestamp}</c> for subscription events.
 /// </summary>
 /// <remarks>
+/// <para>
+/// A body that has <c>order_id</c> and <c>state</c> is checked as a payment event, whatever else it carries. Any other
+/// body is an event in the subscription format when its <c>event</c> field is an event name (a dotted name such as
+/// <c>subscription.charged</c>), so an event type the package does not know still reaches the handler. Everything else
+/// is checked as a payment event and fails. A payment's signed values are numbers, never an event name, so the signed
+/// text of one kind cannot be replayed as the other.
+/// </para>
+/// <para>
 /// After the signature verifies, unsigned fields are read leniently: a missing, <c>null</c> or unreadable unsigned
 /// value becomes <see langword="null"/> on the event, so a genuine event is never refused because of a field nobody
 /// signed. A signed field that verified but cannot be converted to its type fails with
 /// <see cref="WlcmWebhookError.InvalidPayload"/>.
+/// </para>
 /// </remarks>
 public static class WlcmWebhookParser
 {
@@ -62,7 +71,14 @@ public static class WlcmWebhookParser
                     throw new WlcmWebhookException(WlcmWebhookError.MissingSignature);
                 }
 
-                isSubscription = root.TryGetProperty("event", out _);
+                // "event" is looked up first: when it is absent the lookup reads every property name, so a name that is
+                // not valid text is refused as malformed whatever the rest of the body says.
+                var hasEvent = root.TryGetProperty("event", out var eventElement);
+                var hasPaymentFields = root.TryGetProperty("order_id", out _) && root.TryGetProperty("state", out _);
+                isSubscription = hasEvent
+                    && !hasPaymentFields
+                    && eventElement.ValueKind == JsonValueKind.String
+                    && IsEventName(eventElement.GetString());
                 var message = isSubscription
                     ? string.Join(':', Signed(root, "external_order_id"), Signed(root, "event"), Signed(root, "timestamp"))
                     : string.Join(':', Signed(root, "order_id"), Signed(root, "payment_id"), Signed(root, "state"), Signed(root, "timestamp"));
@@ -106,6 +122,28 @@ public static class WlcmWebhookParser
         }
     }
 
+    /// <summary>
+    /// A dotted name such as <c>subscription.charged</c>: starts with a letter, then letters, digits, <c>.</c>,
+    /// <c>_</c> and <c>-</c>, with at least one dot. A number, <c>None</c> or anything with a colon is not one.
+    /// </summary>
+    private static bool IsEventName(string? value)
+    {
+        if (value is not { Length: > 0 and <= 100 } || !char.IsAsciiLetter(value[0]) || !value.Contains('.', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var c in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The value as Python <c>str()</c> renders it; a missing or composite value is an error.</summary>
     private static string Signed(JsonElement root, string name)
     {
@@ -128,7 +166,7 @@ public static class WlcmWebhookParser
     private static WlcmPaymentEvent BuildPayment(JsonElement root) => new(
         ExternalId: LenientString(root, "external_id"),
         OrderId: SignedLong(root, "order_id"),
-        PaymentId: SignedLong(root, "payment_id"),
+        PaymentId: SignedNullableLong(root, "payment_id"),
         Amount: LenientAmount(root, "amount"),
         State: (WlcmPaymentState)checked((int)SignedLong(root, "state")),
         Provider: LenientString(root, "provider") is { } provider ? new WlcmProvider(provider) : null,
@@ -152,6 +190,10 @@ public static class WlcmWebhookParser
 
     private static long SignedLong(JsonElement root, string name) => AsLong(root.GetProperty(name))
         ?? throw new FormatException("A signed field is not an integer.");
+
+    /// <summary>A signed integer that WLCM may send as <c>null</c> (signed as <c>None</c>).</summary>
+    private static long? SignedNullableLong(JsonElement root, string name) =>
+        root.GetProperty(name).ValueKind == JsonValueKind.Null ? null : SignedLong(root, name);
 
     // Unsigned fields: anything missing, null or unreadable becomes null.
 

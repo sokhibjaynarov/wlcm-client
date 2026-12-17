@@ -150,6 +150,13 @@ public class DependencyInjectionTests
     [InlineData("BaseAddress", "http://VALUE.wlcm.uz/")]
     [InlineData("Timeout", "VALUE")]
     [InlineData("Timeout", "-00:00:01")]
+    [InlineData("Timeout", "30")]
+    [InlineData("Timeout", "00:05")]
+    [InlineData("Timeout", "1.00:00:00")]
+    [InlineData("BaseAddress", "https://gw.example.uz/VALUE/")]
+    [InlineData("BaseAddress", "https://gw.example.uz/?VALUE=1")]
+    [InlineData("ApiKey", "k VALUE")]
+    [InlineData("ApiSecret", "s\tVALUE")]
     [InlineData("ApiSecret", "")]
     public async Task AddWlcm_Configuration_InvalidValue_FailsOnStart(string key, string value)
     {
@@ -161,6 +168,142 @@ public class DependencyInjectionTests
         var ex = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
         Assert.Contains(key == "ApiSecret" ? "ApiKey" : key, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("VALUE", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AddWlcm_Configuration_TrimsKeyAndSecret()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, PartnerJson);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Wlcm:ApiKey"] = " cfg-key\n",
+            ["Wlcm:ApiSecret"] = "cfg-secret\r\n",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWlcm(configuration.GetSection("Wlcm")).ConfigurePrimaryHttpMessageHandler(() => h);
+        await using var sp = services.BuildServiceProvider();
+
+        await sp.GetRequiredService<IWlcmClient>().Partner.GetMeAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("cfg-key", h.Requests[0].Headers["X-API-Key"]);
+        Assert.Equal("cfg-secret", sp.GetRequiredService<IOptionsMonitor<WlcmOptions>>().CurrentValue.ApiSecret);
+    }
+
+    [Theory]
+    [InlineData("k\n", "s")]
+    [InlineData("k", "s ")]
+    [InlineData("kalité", "s")]
+    public async Task AddWlcm_KeyOrSecretNotPlainToken_FailsOnStart(string key, string secret)
+    {
+        using var host = new HostBuilder()
+            .ConfigureServices(s => s.AddWlcm(o => { o.ApiKey = key; o.ApiSecret = secret; }))
+            .Build();
+        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AddWlcm_TimeoutAboveTenMinutes_FailsOnStart()
+    {
+        using var host = new HostBuilder()
+            .ConfigureServices(s => s.AddWlcm(o =>
+            {
+                o.ApiKey = "k";
+                o.ApiSecret = "s";
+                o.Timeout = TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1);
+            }))
+            .Build();
+        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AddWlcm_TimeoutOfTenMinutes_Starts()
+    {
+        using var host = new HostBuilder()
+            .ConfigureServices(s => s.AddWlcm(o =>
+            {
+                o.ApiKey = "k";
+                o.ApiSecret = "s";
+                o.Timeout = TimeSpan.FromMinutes(10);
+            }))
+            .Build();
+        await host.StartAsync(TestContext.Current.CancellationToken);
+        await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static HttpMessageHandler PrimaryHandlerOf(IServiceProvider sp)
+    {
+        var handler = sp.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("Wlcm");
+        while (handler is DelegatingHandler { InnerHandler: { } inner })
+        {
+            handler = inner;
+        }
+
+        return handler;
+    }
+
+    [Fact]
+    public async Task AddWlcm_DefaultPrimaryHandler_DoesNotFollowRedirects()
+    {
+        var services = new ServiceCollection();
+        services.AddWlcm(o => { o.ApiKey = "k"; o.ApiSecret = "s"; });
+        await using var sp = services.BuildServiceProvider();
+
+        var primary = PrimaryHandlerOf(sp);
+
+        Assert.False(primary switch
+        {
+            SocketsHttpHandler sockets => sockets.AllowAutoRedirect,
+            HttpClientHandler client => client.AllowAutoRedirect,
+            _ => throw new Xunit.Sdk.XunitException($"Unexpected primary handler {primary.GetType()}"),
+        });
+    }
+
+    [Fact]
+    public async Task AddWlcm_ReplacedSocketsHandler_DoesNotFollowRedirects()
+    {
+        var services = new ServiceCollection();
+        services.AddWlcm(o => { o.ApiKey = "k"; o.ApiSecret = "s"; })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = true });
+        await using var sp = services.BuildServiceProvider();
+
+        Assert.False(Assert.IsType<SocketsHttpHandler>(PrimaryHandlerOf(sp)).AllowAutoRedirect);
+    }
+
+    [Fact]
+    public async Task AddWlcm_ReplacedHttpClientHandler_DoesNotFollowRedirects()
+    {
+        var services = new ServiceCollection();
+        services.AddWlcm(o => { o.ApiKey = "k"; o.ApiSecret = "s"; })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = true });
+        await using var sp = services.BuildServiceProvider();
+
+        Assert.False(Assert.IsType<HttpClientHandler>(PrimaryHandlerOf(sp)).AllowAutoRedirect);
+    }
+
+    [Fact]
+    public async Task AddWlcm_CalledTwice_StillSendsAPost()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """{"order_id":5,"canceled":true}""");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWlcm(o => { o.ApiKey = "k1"; o.ApiSecret = "s1"; });
+        services.AddWlcm(o => { o.ApiKey = "k1"; o.ApiSecret = "s1"; }).ConfigurePrimaryHttpMessageHandler(() => h);
+        await using var sp = services.BuildServiceProvider();
+
+        Assert.True(await sp.GetRequiredService<IWlcmClient>().Orders.CancelAsync(5, TestContext.Current.CancellationToken));
+        Assert.Single(h.Requests);
+    }
+
+    [Theory]
+    [InlineData("tenant-key\n", "tenant-secret")]
+    [InlineData("tenant-key", " tenant-secret")]
+    public async Task Factory_Create_KeyOrSecretNotPlainToken_Throws(string key, string secret)
+    {
+        await using var sp = Build(new FakeHttpHandler(), _ => { });
+        Assert.Throws<ArgumentException>(() => sp.GetRequiredService<IWlcmClientFactory>().Create(new WlcmCredentials(key, secret)));
     }
 
     [Fact]

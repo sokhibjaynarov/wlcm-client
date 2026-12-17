@@ -13,10 +13,10 @@ namespace Wlcm;
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    RespectNullableAnnotations = true,
     Converters = [typeof(WlcmDateTimeOffsetConverter)])]
 [JsonSerializable(typeof(OnboardingValidationResponse))]
 [JsonSerializable(typeof(OnboardingRegisterRequest))]
-[JsonSerializable(typeof(OnboardingRegisterResponse))]
 [JsonSerializable(typeof(WlcmPartner))]
 [JsonSerializable(typeof(CheckoutBody))]
 [JsonSerializable(typeof(WlcmCheckout))]

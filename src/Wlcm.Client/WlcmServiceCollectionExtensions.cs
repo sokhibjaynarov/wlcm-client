@@ -26,8 +26,12 @@ public static class WlcmServiceCollectionExtensions
     /// <see cref="IWlcmClientFactory"/>.
     /// </para>
     /// <para>
-    /// The package never retries. If you add a resilience handler, disable it for unsafe methods
-    /// (<c>DisableForUnsafeHttpMethods()</c>).
+    /// The package never retries, and a write is sent once: a retry handler added to this client (or to every client)
+    /// cannot send a write a second time; that call fails with <see cref="WlcmApiException.OutcomeUnknown"/>. If you
+    /// add a resilience handler, disable it for unsafe methods (<c>DisableForUnsafeHttpMethods()</c>), and do not add
+    /// a hedging handler. Redirects are switched off on a <see cref="SocketsHttpHandler"/> or
+    /// <see cref="HttpClientHandler"/> primary handler, also one of your own; a primary handler of any other type
+    /// must not follow redirects itself.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
@@ -47,15 +51,19 @@ public static class WlcmServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Keys: <c>Environment</c> (<c>Sandbox</c> or <c>Production</c>, case-insensitive), <c>ApiKey</c>,
-    /// <c>ApiSecret</c>, <c>BaseAddress</c> (absolute <c>https</c> URI) and <c>Timeout</c> (invariant time span, for
-    /// example <c>00:00:30</c>). A missing or blank key keeps its default. A value that cannot be parsed fails options
+    /// Keys: <c>Environment</c> (<c>Sandbox</c> or <c>Production</c> by name, case-insensitive), <c>ApiKey</c>,
+    /// <c>ApiSecret</c> (surrounding white space is trimmed), <c>BaseAddress</c> (absolute <c>https</c> URI without a
+    /// path) and <c>Timeout</c> (<c>hours:minutes:seconds</c>, for example <c>00:00:30</c>; at most 10 minutes; a bare
+    /// number is refused). A missing or blank key keeps its default. A value that cannot be parsed fails options
     /// validation (on start, and on the first request after a reload) without the value in the message.
     /// </para>
     /// <para>
     /// The client reads the options on every request and they are rebuilt when the configuration reloads, so a new
-    /// key applies to the next request without a restart. The package never retries; if you add a resilience
-    /// handler, disable it for unsafe methods (<c>DisableForUnsafeHttpMethods()</c>).
+    /// key applies to the next request without a restart. The package never retries and sends a write once, whatever
+    /// retry handler is added; if you add a resilience handler, disable it for unsafe methods
+    /// (<c>DisableForUnsafeHttpMethods()</c>), and do not add a hedging handler. Redirects are switched off on a
+    /// <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> primary handler, also one of your own; a
+    /// primary handler of any other type must not follow redirects itself.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
@@ -93,7 +101,37 @@ public static class WlcmServiceCollectionExtensions
             })
             .AddHttpMessageHandler<WlcmSigningHandler>();
         builder.RemoveAllLoggers();
+
+        // Post-configure, so it runs after every handler the application adds to this client or to all clients.
+        services.AddOptions<HttpClientFactoryOptions>(HttpClientName)
+            .PostConfigure(options => options.HttpMessageHandlerBuilderActions.Add(SealPipeline));
         return builder;
+    }
+
+    /// <summary>
+    /// The last step of building the handler chain: a write is sent once whatever retry handler sits above, and the
+    /// two primary handler types of .NET stop following redirects (the signature covers the path, and the key must
+    /// not travel to another address). A primary handler of another type is left as it is.
+    /// </summary>
+    private static void SealPipeline(HttpMessageHandlerBuilder builder)
+    {
+        if (!builder.AdditionalHandlers.OfType<WlcmSendOnceHandler>().Any())
+        {
+            builder.AdditionalHandlers.Add(new WlcmSendOnceHandler());
+        }
+
+        for (var handler = builder.PrimaryHandler; handler is not null; handler = (handler as DelegatingHandler)?.InnerHandler)
+        {
+            switch (handler)
+            {
+                case SocketsHttpHandler { AllowAutoRedirect: true } sockets:
+                    sockets.AllowAutoRedirect = false;
+                    break;
+                case HttpClientHandler { AllowAutoRedirect: true } client:
+                    client.AllowAutoRedirect = false;
+                    break;
+            }
+        }
     }
 
     private static WlcmCredentials CurrentCredentials(IOptionsMonitor<WlcmOptions> monitor)

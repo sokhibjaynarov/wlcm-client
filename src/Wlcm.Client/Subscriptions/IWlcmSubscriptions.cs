@@ -48,6 +48,10 @@ public interface IWlcmSubscriptions
     Task<WlcmSubscription> CancelAsync(long subscriptionId, CancellationToken ct = default);
 
     /// <summary>Refunds one payment; the subscription itself stays as it is.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subscriptionPaymentId"/> is not positive (nothing is sent: on WLCM the same call without a
+    /// payment cancels the subscription).
+    /// </exception>
     /// <exception cref="WlcmApiException">The call failed.</exception>
     Task<WlcmSubscription> RefundPaymentAsync(long subscriptionId, long subscriptionPaymentId, CancellationToken ct = default);
 

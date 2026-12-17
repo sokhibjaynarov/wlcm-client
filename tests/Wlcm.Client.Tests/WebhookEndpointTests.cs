@@ -247,6 +247,26 @@ public class WebhookEndpointTests
     }
 
     [Fact]
+    public void HandlerNotRegistered_ThrowsAtMapTime()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        var app = builder.Build();
+        var ex = Assert.Throws<InvalidOperationException>(() => app.MapWlcmWebhook<RecordingHandler>("/w", Secret));
+        Assert.Contains(nameof(RecordingHandler), ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HandlerRegisteredOnlyAsTheInterface_ThrowsAtMapTime()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddScoped<IWlcmWebhookHandler, RecordingHandler>();
+        var app = builder.Build();
+        Assert.Throws<InvalidOperationException>(() => app.MapWlcmWebhook<RecordingHandler>("/w", _ => Secret));
+    }
+
+    [Fact]
     public void EmptySecret_ThrowsAtMapTime()
     {
         var builder = WebApplication.CreateBuilder();

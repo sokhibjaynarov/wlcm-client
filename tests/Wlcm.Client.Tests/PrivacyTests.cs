@@ -30,6 +30,20 @@ public class PrivacyTests
     }
 
     [Fact]
+    public void SubscriptionEvent_ToString_HidesCardAndPayer()
+    {
+#pragma warning disable WLCM0001 // The subscription webhook amount is experimental; the test only fills it.
+        var e = new WlcmSubscriptionEvent(
+            WlcmSubscriptionEventType.Charged, "sub-ord-9", "payer-secret-ish", 5, 91, "cid-secret-ish", UzsAmount.FromSom(49_000), "success", 1766000000127);
+#pragma warning restore WLCM0001
+        var text = e.ToString();
+        Assert.DoesNotContain("cid-secret-ish", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("payer-secret-ish", text, StringComparison.Ordinal);
+        Assert.Contains("subscription.charged", text, StringComparison.Ordinal);
+        Assert.Contains("sub-ord-9", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Charge_IdsNeverInLogsOrExceptions()
     {
         var h = new FakeHttpHandler();

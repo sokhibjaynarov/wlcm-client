@@ -106,6 +106,59 @@ public class TransportTests
         Assert.Null(ex.StatusCode);
     }
 
+    /// <summary>What a pipeline handler throws that is neither an HTTP error nor a cancellation (a rejected execution).</summary>
+    private sealed class RejectedException() : Exception("rejected-marker");
+
+    [Fact]
+    public async Task UnexpectedHandlerException_OnPost_IsWlcmApiException_OutcomeUnknown()
+    {
+        var h = new FakeHttpHandler();
+        var rejected = new RejectedException();
+        h.EnqueueException(rejected);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            Transport(h).SendAsync(HttpMethod.Post, "/x", [1], TestContext.Current.CancellationToken));
+        Assert.True(ex.OutcomeUnknown);
+        Assert.Null(ex.StatusCode);
+        Assert.Same(rejected, ex.InnerException);
+    }
+
+    [Fact]
+    public async Task UnexpectedHandlerException_OnGet_IsWlcmApiException_NotOutcomeUnknown()
+    {
+        var h = new FakeHttpHandler();
+        h.EnqueueException(new RejectedException());
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() => TestClients.Create(h).Partner.GetMeAsync(TestContext.Current.CancellationToken));
+        Assert.False(ex.OutcomeUnknown);
+        Assert.Null(ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task ErrorBodyWithUnreadableText_OnPost_IsStillWlcmApiException()
+    {
+        var h = new FakeHttpHandler();
+        // A lone surrogate escape: valid JSON syntax whose string cannot be read as text.
+        h.Enqueue(HttpStatusCode.BadGateway, """{"detail":"\ud800","code":"\ud800"}""");
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            Transport(h).SendAsync(HttpMethod.Post, "/x", [1], TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.BadGateway, ex.StatusCode);
+        Assert.Null(ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"detail":"Not found","code":"not_found"}""")]
+    [InlineData("""{"id":3}""")]
+    [InlineData("""{"id":3,"name":null}""")]
+    public async Task GetMe_2xxWithoutIdOrName_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() => TestClients.Create(h).Partner.GetMeAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.False(ex.OutcomeUnknown);
+    }
+
     [Fact]
     public async Task CallerCancellation_Propagates()
     {

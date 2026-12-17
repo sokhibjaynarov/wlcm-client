@@ -37,9 +37,14 @@ internal sealed class WlcmFiscalizationClient(WlcmTransport transport) : IWlcmFi
     public Task<WlcmFiscalRegistration> RegisterAsync(RegisterFiscalReceiptRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Items is null || request.Items.Count == 0 || request.Items.Any(i => i is null))
+        if (request.Items is null || request.Items.Count == 0)
         {
             throw new ArgumentException("Items must contain at least one item.", nameof(request));
+        }
+
+        if (!WlcmFiscalItems.AreComplete(request.Items))
+        {
+            throw new ArgumentException("Every item needs a title.", nameof(request));
         }
 
         if (request.PaymentId is null && string.IsNullOrEmpty(request.ExternalId))

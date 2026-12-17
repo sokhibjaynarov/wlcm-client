@@ -21,7 +21,7 @@ app.MapPost("/orders", async (CreateOrderInput input, HttpContext http, IWlcmCli
     var order = await wlcm.Orders.CreateAsync(
         new CreateOrderRequest(input.ExternalId, UzsAmount.FromSom(input.AmountSom), returnUrl, $"Order {input.ExternalId}"));
     var link = await wlcm.Orders.GenerateLinkAsync(order.OrderId, new WlcmProvider(input.Provider), returnUrl);
-    return Results.Ok(new OrderOutput(order.OrderId, order.Status.Value, link.CheckoutUrl));
+    return Results.Ok(new OrderOutput(order.OrderId, order.Status?.Value, link.CheckoutUrl));
 });
 
 app.MapPost("/subscriptions", async (CreateSubscriptionInput input, IWlcmClient wlcm) =>
@@ -65,7 +65,7 @@ namespace Wlcm.Example
 {
     internal sealed record CreateOrderInput(string ExternalId, long AmountSom, string Provider);
 
-    internal sealed record OrderOutput(long OrderId, string Status, Uri CheckoutUrl);
+    internal sealed record OrderOutput(long OrderId, string? Status, Uri CheckoutUrl);
 
     internal sealed record CreateSubscriptionInput(string ExternalOrderId, string ExternalUserId, long AmountSom);
 

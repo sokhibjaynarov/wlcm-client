@@ -18,7 +18,7 @@ public sealed record CreateCheckoutRequest(UzsAmount Amount, Uri ReturnUrl, Wlcm
 /// <param name="QrContent">QR content, for <c>uzqr</c>.</param>
 /// <param name="Message">Message from WLCM, if any.</param>
 public sealed record WlcmCheckout(
-    long OrderId,
+    [property: JsonRequired] long OrderId,
     string? ExternalId,
     WlcmPaymentState State,
     Uri? CheckoutUrl,

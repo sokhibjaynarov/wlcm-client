@@ -17,13 +17,9 @@ Version `0.1.0`: the API may change before `1.0.0`.
 
 ## Install
 
-The repository is private for now, so the packages are on GitHub Packages. nuget.org will follow; then the source
-below is no longer needed.
-
 ```bash
-dotnet nuget add source https://nuget.pkg.github.com/sokhibjaynarov/index.json -n github -u <user> -p <PAT with read:packages>
-dotnet add package Wlcm.Client --version 0.1.0
-dotnet add package Wlcm.Client.AspNetCore --version 0.1.0
+dotnet add package Wlcm.Client
+dotnet add package Wlcm.Client.AspNetCore   # only for the webhook endpoint
 ```
 
 ## Quick start
@@ -63,6 +59,18 @@ app.Run();
 methods. `AddWlcm` returns an `IHttpClientBuilder` for a proxy or a custom primary handler (for example to leave
 through a whitelisted server: WLCM production requires a static IPv4 address, otherwise `403 ip_not_allowed`).
 
+Configuration values:
+
+| Key | Rule |
+|---|---|
+| `Environment` | `Sandbox` (default) or `Production`, by name only. `1` or `Sandbox,Production` is an error, never production. |
+| `ApiKey`, `ApiSecret` | Both set, or both empty when only `IWlcmClientFactory` is used. Surrounding white space (the line break a secrets file ends with) is trimmed; anything else that is not printable ASCII is an error. |
+| `BaseAddress` | Optional. Absolute `https` URI without a path, query or fragment: the signature covers the request path. |
+| `Timeout` | `hours:minutes:seconds`, for example `00:00:30` (the default). Above zero, at most 10 minutes. A bare number such as `30` (it would mean 30 days) or `00:05` (it would mean five minutes) is an error. |
+
+A wrong value stops the application on start (`OptionsValidationException`); the message names the key and never
+contains the value.
+
 Several merchants in one process: `IWlcmClientFactory.Create(new WlcmCredentials(apiKey, apiSecret))`.
 Rotating a key: `AddWlcm(IConfiguration)` rebuilds the options when the configuration reloads (for example a JSON
 file with `reloadOnChange`) and the client reads them on every request, so the new key applies to the next request
@@ -87,6 +95,11 @@ the package converts to the unit each WLCM field uses:
 
 - WLCM silently rounds a fractional so'm amount **up** on subscriptions, so the package throws `ArgumentException`
   when a subscription amount has a tiyin part.
+- In your own JSON (an event you store, a model you return) `System.Text.Json` writes an amount as
+  `{"tiyin":9900000}` and reads it back from the same object, with or without a source-generated context
+  (`UzsAmountJsonConverter` is applied to the type). The table above is only about WLCM's own requests and responses.
+- `amount.Som` is the decimal value, `amount.Tiyin` the exact one. `amount.ToWholeSom()` throws when the amount has a
+  tiyin part; check `IsWholeSom` first.
 - So'm values in responses may arrive as a JSON number or a numeric string; both are accepted.
 - Experimental members fail the build until you suppress `WLCM0001` on purpose
   (`<NoWarn>$(NoWarn);WLCM0001</NoWarn>`). The marker is removed once WLCM or the sandbox confirms the unit.
@@ -95,7 +108,17 @@ the package converts to the unit each WLCM field uses:
 
 A failed call throws `WlcmApiException` (`StatusCode`, `ErrorCode`, `RetryAfter`, `OutcomeUnknown`, method and path
 without the query). Request bodies and headers never appear in its message. `OutcomeUnknown` is `true` when a write
-may have reached WLCM: timeout, network error, a 5xx on a POST, or a 2xx whose body could not be read.
+may have reached WLCM:
+
+- a timeout or a network error;
+- an exception from a handler you added to the client (a resilience timeout, an open circuit breaker, your own
+  handler); the original is the `InnerException`;
+- a 5xx answer to a write;
+- a 2xx answer the package cannot trust: not JSON, or without a field the result depends on (`ErrorCode` is
+  `invalid_response`). A charge without a `status`, an order without an `order_id` or a payment link without a
+  `checkout_url` is never returned as if it were a result.
+
+Invalid arguments throw `ArgumentException` before anything is sent.
 
 A cancelled `CancellationToken` throws `OperationCanceledException`, not `WlcmApiException`. On a write
 (`Orders.CreateAsync`, `Checkout.CreateAsync`, `Subscriptions.ActivateAsync`, `Subscriptions.ChargeAsync`, cancel,
@@ -104,7 +127,12 @@ Do not pass an HTTP request-abort token (`HttpContext.RequestAborted`, or a mini
 parameter) to money-moving calls: a payer who closes the tab would leave you not knowing whether the card was
 charged. The `HttpClient` timeout (`WlcmOptions.Timeout`) still bounds every call.
 
-**The package never retries a request.** WLCM has no idempotency header. What is safe depends on the method:
+**The package never retries a request, and it sends a write only once.** WLCM has no idempotency header, so a
+repeated `POST` can charge or create twice. If a retry handler above the client (yours, or one a host adds to every
+`HttpClient`) tries to send a write again, the second attempt is stopped before the network and the call fails with
+`OutcomeUnknown`. Reads (`GET`) are not limited. A write without a body (activate, cancel, refund, delete) is sent
+with an empty content: .NET's own HTTP stack silently resends a request that has no content when a pooled connection
+drops before the answer, and never one that has a content. What is safe depends on the method:
 
 | Method | After a failure or `OutcomeUnknown` |
 |---|---|
@@ -122,11 +150,25 @@ builder.Services.AddWlcm(builder.Configuration.GetSection("Wlcm"))
     .AddStandardResilienceHandler(o => o.Retry.DisableForUnsafeHttpMethods());
 ```
 
+Without that line no write is sent twice, but you lose the answer: a write that WLCM answered `429` or `5xx` is
+retried by the handler, the retry is stopped, and the call fails with `OutcomeUnknown` and no `StatusCode` instead of
+the status WLCM gave.
+
+Do not add a hedging handler (`AddStandardHedgingHandler`) to this client. Hedging starts a second copy of a request
+while the first is still in flight. The copy of a write is stopped before the network, but its failure ends the call
+and cancels the first attempt: a write that reached WLCM is reported as `OutcomeUnknown`.
+
+Redirects are switched off on the named `"Wlcm"` client, also when you replace its primary handler with a
+`SocketsHttpHandler` or an `HttpClientHandler` of your own: a signed request and its key go only to the configured
+address. A primary handler of any other type is not changed; make sure it does not follow redirects.
+
 ## Webhooks
 
 `MapWlcmWebhook<THandler>(pattern, secretKey, options?)` reads the raw body, verifies the signature, then calls
 `IWlcmWebhookHandler.HandlePaymentAsync` or `HandleSubscriptionAsync`. A second overload takes a
-`Func<IServiceProvider, string>` that returns the secret on every request (rotation without restart).
+`Func<IServiceProvider, string>` that returns the secret on every request (rotation without restart). Register the
+handler under its own type (`services.AddScoped<MyWebhookHandler>()`); mapping an unregistered handler throws when the
+application starts.
 
 | Answer | When |
 |---|---|
@@ -141,7 +183,7 @@ public sealed class MyWebhookHandler(IWlcmClient wlcm, IMyOrders orders) : IWlcm
 {
     public async Task HandlePaymentAsync(WlcmPaymentEvent e, CancellationToken ct)
     {
-        var dedupeKey = $"{e.PaymentId}:{(int)e.State}";
+        var dedupeKey = $"{e.OrderId}:{e.PaymentId}:{(int)e.State}";
         if (await orders.IsHandledAsync(dedupeKey, ct)) return;   // a repeat of an event already handled
 
         // amount, status and provider are not signed: confirm with WLCM before granting value.
@@ -167,10 +209,18 @@ Facts to design around:
   breaking the signature. Before granting value, verify with `Orders.GetStatusAsync` (payments) or
   `Subscriptions.GetAsync` (subscriptions). A missing or unreadable unsigned field is `null` on the event
   (`WlcmPaymentEvent.Amount`, `WlcmSubscriptionEvent.SubscriptionId`, ...); the event is still delivered.
-- **Duplicates**: events repeat. Dedupe payments on `payment_id` + `state`, subscriptions on
-  `subscription_id` + `event` + `payment_id`.
-- **Unknown subscription events**: ignore a `subscription.*` event type you do not know; do not fail on it.
-- **Retries**: WLCM resends payment webhooks after 60, 120, 240, 480 and 960 s (about 31 minutes in total). The
+- **Duplicates**: events repeat. Dedupe payments on `order_id` + `payment_id` + `state`, subscriptions on
+  `subscription_id` + `event` + `payment_id`. `WlcmPaymentEvent.PaymentId` is `null` when WLCM sends no payment id.
+- **Payment states**: a webhook carries only `1`, `2` and `-2`. `1` (`Pending`) also covers a created order, and
+  `-2` (`CancelledAfterPayment`) is sent for every cancellation, also one made before any money was taken. So `-2`
+  alone does not mean a refund is due: check whether you recorded the order as paid, or read its status.
+- **Which kind**: a body with `order_id` and `state` is verified as a payment event, whatever else it carries. Any
+  other body whose `event` field is a dotted event name (`subscription.charged`) is verified with the subscription
+  signature and delivered to `HandleSubscriptionAsync`. Everything else is refused (`401`).
+- **Unknown events**: `HandleSubscriptionAsync` also receives event types the package does not know, a new
+  `subscription.*` type or another family signed the same way. Ignore the ones you do not handle; do not fail on them.
+- **Retries**: WLCM resends payment webhooks after 60, 120, 240, 480 and 960 s (about 31 minutes in total) and
+  subscription webhooks after 5, 10, 15, 20 and 30 s. It does not retry a `400`, `401` or `403`. The
   timestamp freshness check is off by default. An event older than `WlcmWebhookParseOptions.MaxAge` is answered
   `401`, which WLCM does not retry, so a short limit loses genuine retries: keep it off (`null`) or set at least one
   hour. A zero or negative value throws `ArgumentOutOfRangeException`.
@@ -188,8 +238,11 @@ timestamps more than 300 s off, so keep the server clock in sync.
 ## Privacy
 
 - API key, secret, webhook `secret_key`, onboarding token, request and response bodies and query strings never reach
-  logs, exception messages or `ToString()`. Settings classes hide the secret; models with sensitive fields override
-  `PrintMembers`.
+  the package's logs or exception messages.
+- `ToString()` of the package's types leaves out the key and the secret (`WlcmCredentials`), the webhook secret, the
+  card reference (`ChargeRequest`, `WlcmSubscriptionEvent`), the payer id of a subscription event, a partner's contact
+  details, a fiscal item's PINFL and raw webhook payloads. The values stay available as properties: do not log an
+  event or a request property by property, or serialized, without leaving them out yourself.
 - The package logs method, path without query, status and duration through `LoggerMessage`.
 - `AddWlcm` calls `RemoveAllLoggers()` on the named `"Wlcm"` client, because the default `HttpClient` logging writes
   the full URI. If you add your own logging handler to that client, keep query strings out of it.
@@ -236,7 +289,8 @@ dotnet run tools/onboard.cs -- --environment sandbox --name "My Shop"
 ```
 
 The token is never taken from argv (shell history). The key and secret are printed once: store them in a password
-manager or `dotnet user-secrets`. Run it from a whitelisted IP address.
+manager or `dotnet user-secrets`. Run it from a whitelisted IP address. `--environment production` also needs
+`--yes-production`, because a token works once.
 
 ## Sample and manual check
 
@@ -266,9 +320,12 @@ dotnet test --project tests/Wlcm.Client.Tests -c Release
 ```
 
 Sandbox tests (`tests/Wlcm.Client.SandboxTests`) run only when `WLCM_SANDBOX_API_KEY` and `WLCM_SANDBOX_API_SECRET`
-are set; they are skipped otherwise and are never part of CI. The signing and webhook fixtures in `tests/fixtures`
+are set; they are skipped otherwise and are never part of CI. CI builds, tests and packs on every pull request and on
+`main`. A version tag (`v0.1.0`, `v0.1.0-rc.1`) on a commit of `main` publishes both packages to nuget.org through
+Trusted Publishing (`.github/workflows/publish.yml`, no stored API key); any other `v*` tag fails the workflow before
+anything is built. The signing and webhook fixtures in `tests/fixtures`
 are committed; `tools/vectors/make_vectors.py` regenerates them (Python is not needed to build or test).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/sokhibjaynarov/wlcm-client/blob/main/LICENSE)

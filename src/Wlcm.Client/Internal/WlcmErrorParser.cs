@@ -39,8 +39,9 @@ internal static class WlcmErrorParser
 
             return null;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // Not JSON, or a string that is not valid text (a lone surrogate): no code, and the status still reaches the caller.
             return null;
         }
     }

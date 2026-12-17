@@ -19,7 +19,8 @@ for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
         case "--environment" when i + 1 < args.Length:
-            if (!Enum.TryParse(args[++i], ignoreCase: true, out environment))
+            // By name only: Enum.TryParse would read "1" or "sandbox,production" as production.
+            if (!WlcmEnvironments.TryParse(args[++i], out environment))
             {
                 return Fail("--environment must be sandbox or production.");
             }
@@ -45,7 +46,8 @@ if (environment == WlcmEnvironment.Production && !yesProduction)
     return Fail("The probe creates orders. Production needs --yes-production.");
 }
 
-using var http = new HttpClient
+// No redirects: the key and the signature must not follow one to another address.
+using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
 {
     BaseAddress = WlcmEnvironments.DefaultBaseAddress(environment),
     Timeout = TimeSpan.FromSeconds(30),

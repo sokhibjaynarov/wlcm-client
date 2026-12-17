@@ -41,6 +41,8 @@ internal sealed class WlcmSubscriptionsClient(WlcmTransport transport) : IWlcmSu
 
     public Task<WlcmSubscription> RefundPaymentAsync(long subscriptionId, long subscriptionPaymentId, CancellationToken ct = default)
     {
+        // Without the payment id the same path cancels the whole subscription: never send a refund that names no payment.
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(subscriptionPaymentId);
         var path = string.Create(
             CultureInfo.InvariantCulture,
             $"{WlcmPaths.Subscription(subscriptionId, "cancel")}?subscription_payment_id={subscriptionPaymentId}");

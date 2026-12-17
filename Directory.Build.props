@@ -10,6 +10,8 @@
     <Authors>sokhibjaynarov</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/sokhibjaynarov/wlcm-client</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/sokhibjaynarov/wlcm-client</PackageProjectUrl>
+    <PackageTags>wlcm;payments;uzbekistan;uzs;click;payme;webhooks;subscriptions</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

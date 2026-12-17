@@ -2,6 +2,11 @@ name: ci
 
 on:
   pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   build-test:
@@ -14,3 +19,6 @@ jobs:
       - run: dotnet restore Wlcm.slnx
       - run: dotnet build Wlcm.slnx -c Release --no-restore
       - run: dotnet test --project tests/Wlcm.Client.Tests -c Release --no-build
+      # The packages are built on every change, so a release tag never meets a packaging error first.
+      - run: dotnet pack src/Wlcm.Client -c Release --no-build -o artifacts
+      - run: dotnet pack src/Wlcm.Client.AspNetCore -c Release --no-build -o artifacts

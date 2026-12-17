@@ -48,6 +48,66 @@ public class OnboardingTests
     public void Credentials_ToString_HidesSecret()
         => Assert.DoesNotContain("s1", new WlcmCredentials("k1", "s1").ToString());
 
+    [Fact]
+    public void Credentials_ToString_HidesKey()
+        => Assert.DoesNotContain("KEY-k1", new WlcmCredentials("KEY-k1", "s1").ToString(), StringComparison.Ordinal);
+
+    [Fact]
+    public void OnboardingResult_ToString_HidesKeyAndSecret()
+    {
+        var text = new WlcmOnboardingResult(7, "Preppa", new WlcmCredentials("KEY-k1", "SECRET-s1")).ToString();
+        Assert.DoesNotContain("KEY-k1", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET-s1", text, StringComparison.Ordinal);
+        Assert.Contains("Preppa", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"id": 7, "name": null, "api_key": "k1", "api_secret": "s1"}""")]
+    [InlineData("""{"id": 7, "api_key": "k1", "api_secret": "s1"}""")]
+    public async Task Register_AnswerWithoutName_StillReturnsTheCredentials(string body)
+    {
+        // WLCM shows the secret once: an answer that carries it is never thrown away over the name.
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var r = await new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+            .RegisterAsync("tok", "Preppa", "/api/v1/partners/onboarding/", TestContext.Current.CancellationToken);
+        Assert.Equal(new WlcmOnboardingResult(7, "Preppa", new WlcmCredentials("k1", "s1")), r);
+    }
+
+    [Theory]
+    [InlineData("""{"id": null, "name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"id": {"value": 7}, "name": "Preppa", "api_key": "k1", "api_secret": "s1"}""", null)]
+    [InlineData("""{"id": "7", "name": ["Preppa"], "api_key": "k1", "api_secret": "s1"}""", 7L)]
+    public async Task Register_AnswerWithUnreadableIdOrName_StillReturnsTheCredentials(string body, long? id)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var r = await new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+            .RegisterAsync("tok", "Preppa", "/api/v1/partners/onboarding/", TestContext.Current.CancellationToken);
+        Assert.Equal(id, r.Id);
+        Assert.Equal("Preppa", r.Name);
+        Assert.Equal(new WlcmCredentials("k1", "s1"), r.Credentials);
+    }
+
+    private sealed class RejectedException() : Exception("rejected-marker");
+
+    [Fact]
+    public async Task Register_UnexpectedHandlerException_IsWlcmApiException_OutcomeUnknown()
+    {
+        var h = new FakeHttpHandler();
+        h.EnqueueException(new RejectedException());
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            new WlcmOnboardingClient(h.CreateClient(new("https://apidev.wlcm.uz/")))
+                .RegisterAsync("tok-SECRET", "Preppa", "/api/v1/partners/onboarding/", TestContext.Current.CancellationToken));
+        Assert.True(ex.OutcomeUnknown);
+        Assert.DoesNotContain("tok-SECRET", ex.ToString());
+    }
+
+    [Fact]
+    public void ErrorParser_CodeThatIsNotReadableText_IsNoCode()
+        => Assert.Null(WlcmErrorParser.Parse("""{"code":"\ud800","detail":"x"}"""u8));
+
     [Theory]
     [InlineData("""{"detail": "invalid_or_expired"}""", "invalid_or_expired")]
     [InlineData("""{"code": "not_found", "detail": "x"}""", "not_found")]
@@ -162,14 +222,5 @@ public class OnboardingTests
                 .ResolvePathAsync("tok", TestContext.Current.CancellationToken));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.StatusCode);
         Assert.False(ex.OutcomeUnknown);
-    }
-
-    [Fact]
-    public void RegisterResponse_ToString_MasksSecret()
-    {
-        var text = new OnboardingRegisterResponse(7, "Preppa", "k1", "SECRET-s1").ToString();
-        Assert.DoesNotContain("SECRET-s1", text, StringComparison.Ordinal);
-        Assert.Contains("ApiSecret = ***", text, StringComparison.Ordinal);
-        Assert.Contains("Preppa", text, StringComparison.Ordinal);
     }
 }

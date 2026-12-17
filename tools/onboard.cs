@@ -7,29 +7,39 @@ using Wlcm;
 using Wlcm.Onboarding;
 
 var environment = WlcmEnvironment.Sandbox;
+var yesProduction = false;
 string? name = null;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--environment" when i + 1 < args.Length:
-            if (!Enum.TryParse(args[++i], ignoreCase: true, out environment))
+            // By name only: Enum.TryParse would read "1" or "sandbox,production" as production.
+            if (!WlcmEnvironments.TryParse(args[++i], out environment))
             {
                 return Fail("--environment must be sandbox or production.");
             }
 
             break;
+        case "--yes-production":
+            yesProduction = true;
+            break;
         case "--name" when i + 1 < args.Length:
             name = args[++i];
             break;
         default:
-            return Fail($"Unknown or incomplete argument: {args[i]}\nUsage: dotnet run tools/onboard.cs -- [--environment sandbox|production] --name <name>");
+            return Fail($"Unknown or incomplete argument: {args[i]}\nUsage: dotnet run tools/onboard.cs -- [--environment sandbox|production] [--yes-production] --name <name>");
     }
 }
 
 if (string.IsNullOrWhiteSpace(name))
 {
     return Fail("--name <name> is required.");
+}
+
+if (environment == WlcmEnvironment.Production && !yesProduction)
+{
+    return Fail("An onboarding token works once. Production needs --yes-production.");
 }
 
 var token = Environment.GetEnvironmentVariable("WLCM_ONBOARDING_TOKEN");
@@ -42,7 +52,8 @@ if (string.IsNullOrWhiteSpace(token))
     }
 }
 
-using var http = new HttpClient
+// No redirects: the token travels in the query string and must not follow one to another address.
+using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
 {
     BaseAddress = WlcmEnvironments.DefaultBaseAddress(environment),
     Timeout = TimeSpan.FromSeconds(30),
@@ -62,7 +73,7 @@ try
 
     var result = await client.RegisterAsync(token, name, path);
     Console.WriteLine();
-    Console.WriteLine($"id:         {result.Id}");
+    Console.WriteLine($"id:         {result.Id?.ToString() ?? "(javobda yo'q)"}");
     Console.WriteLine($"name:       {result.Name}");
     Console.WriteLine($"api_key:    {result.Credentials.ApiKey}");
     Console.WriteLine($"api_secret: {result.Credentials.ApiSecret}");

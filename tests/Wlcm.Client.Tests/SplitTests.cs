@@ -75,9 +75,27 @@ public class SplitTests
         Assert.Equal(
             """{"recipients":[{"recipient_id":11,"recipient_type":"partner","split_type":"fixed","amount":1500,"send_ofd":false}]}""",
             Encoding.UTF8.GetString(h.Requests[0].Body));
-        Assert.Equal(1500, result.TotalSplitAmount.WholeSom);
+        Assert.Equal(1500, result.TotalSplitAmount.ToWholeSom());
         Assert.Equal(1500m, result.Splits[0].Amount);
         Assert.Null(result.Splits[0].PercentValue);
+    }
+
+    [Fact]
+    public async Task Split_ItemWithoutTitle_Throws_NoRequest()
+    {
+        var h = new FakeHttpHandler();
+        await Assert.ThrowsAsync<ArgumentException>(() => Create(TestClients.Create(h),
+            WlcmSplitRecipient.Fixed(1, WlcmSplitRecipientType.Brand, UzsAmount.FromSom(10), items: [new WlcmFiscalItem(null!, UzsAmount.FromSom(1), 1)])));
+        Assert.Empty(h.Requests);
+    }
+
+    [Fact]
+    public async Task Split_NullItem_Throws_NoRequest()
+    {
+        var h = new FakeHttpHandler();
+        await Assert.ThrowsAsync<ArgumentException>(() => Create(TestClients.Create(h),
+            WlcmSplitRecipient.Fixed(1, WlcmSplitRecipientType.Brand, UzsAmount.FromSom(10), items: [null!])));
+        Assert.Empty(h.Requests);
     }
 
     [Fact]

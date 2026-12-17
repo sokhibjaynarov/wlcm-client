@@ -14,13 +14,16 @@ public sealed record CreateOrderRequest(string ExternalId, UzsAmount Amount, Uri
 /// <param name="OrderUuid">WLCM order UUID.</param>
 /// <param name="ExternalId">Your order ID.</param>
 /// <param name="Amount">Amount (tiyin on the wire).</param>
-/// <param name="Status">Status; the sandbox returns <c>"created"</c>.</param>
+/// <param name="Status">
+/// Status. WLCM's documentation shows no status in this answer, while the sandbox returns <c>"created"</c>:
+/// <see langword="null"/> when it is absent. Read the state of an order from <see cref="IWlcmOrders.GetStatusAsync"/>.
+/// </param>
 public sealed record WlcmOrder(
-    long OrderId,
+    [property: JsonRequired] long OrderId,
     Guid OrderUuid,
-    string ExternalId,
+    [property: JsonRequired] string ExternalId,
     [property: JsonConverter(typeof(TiyinNumberConverter))] UzsAmount Amount,
-    WlcmOrderStatus Status);
+    WlcmOrderStatus? Status);
 
 /// <summary>The status of an order.</summary>
 /// <param name="OrderId">WLCM order ID.</param>
@@ -42,15 +45,15 @@ public sealed record WlcmOrder(
 /// <param name="PerformedAt">Payment time (null while pending).</param>
 /// <param name="FiscalUrl">Fiscal receipt URL, if any.</param>
 public sealed record WlcmOrderInfo(
-    long OrderId,
+    [property: JsonRequired] long OrderId,
     string? ExternalOrderId,
     long? PaymentId,
-    [property: JsonConverter(typeof(SomNumberConverter))] UzsAmount Amount,
-    WlcmOrderStatus Status,
-    WlcmPaymentState State,
+    [property: JsonRequired, JsonConverter(typeof(SomNumberConverter))] UzsAmount Amount,
+    [property: JsonRequired] WlcmOrderStatus Status,
+    [property: JsonRequired] WlcmPaymentState State,
     string? Gateway,
     string? TransactionId,
-    bool IsPaid,
+    [property: JsonRequired] bool IsPaid,
     bool IsPending,
     bool IsCancelled,
     bool IsCompleted,
@@ -65,22 +68,22 @@ public sealed record WlcmOrderInfo(
 /// <param name="OrderId">WLCM order ID.</param>
 /// <param name="ExternalId">Your order ID.</param>
 /// <param name="CheckoutUrl">URL to send the payer to.</param>
-public sealed record WlcmPaymentLink(long OrderId, string? ExternalId, Uri CheckoutUrl);
+public sealed record WlcmPaymentLink([property: JsonRequired] long OrderId, string? ExternalId, [property: JsonRequired] Uri CheckoutUrl);
 
 /// <summary>The payment providers configured for a partner.</summary>
 /// <param name="PartnerId">Partner ID.</param>
 /// <param name="UsePercent">Whether provider percentages apply.</param>
 /// <param name="Providers">The providers; can be empty.</param>
-public sealed record WlcmPaymentProviders(long PartnerId, bool UsePercent, IReadOnlyList<WlcmPaymentProviderInfo> Providers);
+public sealed record WlcmPaymentProviders(long PartnerId, bool UsePercent, [property: JsonRequired] IReadOnlyList<WlcmPaymentProviderInfo> Providers);
 
 /// <summary>One payment provider.</summary>
 /// <param name="Name">Provider code.</param>
-/// <param name="Label">Display label.</param>
+/// <param name="Label">Display label, if any.</param>
 /// <param name="Icon">Icon, if any.</param>
 /// <param name="Hint">Hint text, if any.</param>
 /// <param name="Percent">Commission percent.</param>
 /// <param name="SortOrder">Display order.</param>
-public sealed record WlcmPaymentProviderInfo(WlcmProvider Name, string Label, string? Icon, string? Hint, decimal Percent, int SortOrder);
+public sealed record WlcmPaymentProviderInfo([property: JsonRequired] WlcmProvider Name, string? Label, string? Icon, string? Hint, decimal Percent, int SortOrder);
 
 internal sealed record CreateOrderBody(
     string ExternalId,
@@ -90,4 +93,4 @@ internal sealed record CreateOrderBody(
 
 internal sealed record GenerateLinkBody(long OrderId, WlcmProvider PaymentProvider, string ReturnUrl);
 
-internal sealed record CancelOrderResponse(long OrderId, bool Canceled);
+internal sealed record CancelOrderResponse(long OrderId, [property: JsonRequired] bool Canceled);

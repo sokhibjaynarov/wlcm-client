@@ -217,12 +217,56 @@ public class WebhookParserTests
 
     [Theory]
     [InlineData("null", "\"subscription.activated\"", "None:subscription.activated:1000")]
-    [InlineData("\"o-1\"", "true", "o-1:True:1000")]
+    [InlineData("true", "\"subscription.activated\"", "True:subscription.activated:1000")]
     public void Parse_SignedSubscriptionFieldNotConvertible_InvalidPayload(string externalOrderId, string eventName, string message)
     {
         var sig = Hmac("k", message);
         Assert.Equal(WlcmWebhookError.InvalidPayload, ErrorOf(
             $$"""{"event":{{eventName}},"external_order_id":{{externalOrderId}},"subscription_id":3,"timestamp":1000,"signature":"{{sig}}"}"""));
+    }
+
+    // A body with the payment's signed fields is a payment, whatever else it carries.
+
+    [Theory]
+    [InlineData("\"payment.success\"")]
+    [InlineData("\"subscription.charged\"")]
+    [InlineData("\"\"")]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("7")]
+    public void Parse_PaymentBodyWithAnEventField_IsStillAPayment(string eventValue)
+    {
+        var sig = Hmac("k", "15:77:2:1000");
+        var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":{{eventValue}},"order_id":15,"payment_id":77,"state":2,"amount":"990.00","timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal(15, e.OrderId);
+        Assert.True(e.IsSuccess);
+    }
+
+    [Fact]
+    public void Parse_EventOfAnotherFamily_SignedLikeASubscriptionEvent_IsDelivered()
+    {
+        // A new event family must reach the handler (which ignores what it does not know), not be answered 401:
+        // WLCM does not retry a 401.
+        var sig = Hmac("k", "o-1:card.attached:1000");
+        var e = Assert.IsType<WlcmSubscriptionEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":"card.attached","external_order_id":"o-1","timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal("card.attached", e.Event.Value);
+        Assert.Equal("o-1", e.ExternalOrderId);
+    }
+
+    [Theory]
+    [InlineData("15", "77:2")]
+    [InlineData("15:77", "2")]
+    [InlineData("15:None", "1")]
+    public void Parse_PaymentSignatureReplayedAsSubscriptionEvent_Refused(string externalOrderId, string eventName)
+    {
+        // A captured payment webhook is signed over "15:77:2:1000"; the same text also reads as
+        // {external_order_id}:{event}:{timestamp} of a made-up subscription event.
+        var sig = Hmac("k", $"{externalOrderId}:{eventName}:1000");
+        var error = ErrorOf(
+            $$"""{"event":"{{eventName}}","external_order_id":"{{externalOrderId}}","subscription_id":5,"status":"success","timestamp":1000,"signature":"{{sig}}"}""");
+        Assert.Equal(WlcmWebhookError.MissingSignedField, error);
     }
 
     [Fact]
@@ -290,6 +334,28 @@ public class WebhookParserTests
     public void Parse_InvalidUtf8_MalformedJson(byte[] body) =>
         Assert.Equal(WlcmWebhookError.MalformedJson,
             Assert.Throws<WlcmWebhookException>(() => WlcmWebhookParser.Parse(body, "k")).Error);
+
+    [Fact]
+    public void Parse_PaymentWithNullPaymentId_IsAnEventWithoutAPaymentId()
+    {
+        // No payment exists yet: WLCM signs the missing id as Python's "None".
+        var sig = Hmac("k", "15:None:1:1000");
+        var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"order_id":15,"payment_id":null,"state":1,"amount":"990.00","timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Null(e.PaymentId);
+        Assert.Equal(15, e.OrderId);
+        Assert.Equal(WlcmPaymentState.Pending, e.State);
+    }
+
+    [Theory]
+    [InlineData("null", "2", "None:77:2:1000")]
+    [InlineData("15", "null", "15:77:None:1000")]
+    public void Parse_PaymentWithNullOrderIdOrState_InvalidPayload(string orderId, string state, string message)
+    {
+        var sig = Hmac("k", message);
+        Assert.Equal(WlcmWebhookError.InvalidPayload, ErrorOf(
+            $$"""{"order_id":{{orderId}},"payment_id":77,"state":{{state}},"timestamp":1000,"signature":"{{sig}}"}"""));
+    }
 
     [Fact]
     public void Parse_NullAndBoolSignedValues_RenderedLikePython()

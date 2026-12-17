@@ -81,6 +81,19 @@ public class FiscalizationTests
         Assert.Empty(h.Requests);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Register_ItemWithoutTitle_Throws_NoRequest(string? title)
+    {
+        var h = new FakeHttpHandler();
+        var client = TestClients.Create(h);
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Fiscalization.RegisterAsync(
+            new RegisterFiscalReceiptRequest([new WlcmFiscalItem(title!, UzsAmount.FromSom(1), 1)], PaymentId: 1),
+            TestContext.Current.CancellationToken));
+        Assert.Empty(h.Requests);
+    }
+
     [Fact]
     public void FiscalItem_ToString_HidesPinfl()
     {

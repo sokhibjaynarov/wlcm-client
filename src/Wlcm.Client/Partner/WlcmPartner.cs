@@ -19,8 +19,8 @@ namespace Wlcm.Partner;
 /// <param name="CancelPaymentEnabled">Whether payment cancellation is enabled.</param>
 /// <param name="ShowPhoneNumber">Whether the payer's phone number is shown.</param>
 public sealed record WlcmPartner(
-    long Id,
-    string Name,
+    [property: JsonRequired] long Id,
+    [property: JsonRequired] string Name,
     string? CompanyName,
     string? ReceiptItemName,
     string? Email,

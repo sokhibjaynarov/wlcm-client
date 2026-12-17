@@ -30,6 +30,32 @@ public class WebhooksTests
         Assert.DoesNotContain("topsecret", hook.ToString(), StringComparison.Ordinal);
     }
 
+    // The package sends no "events" filter, so nothing depends on the one that comes back: a webhook that WLCM
+    // created must not be reported as a failed call over it.
+    [Theory]
+    [InlineData("""{"id":7,"url":"https://x.uz/hook","events":null,"is_active":true}""")]
+    [InlineData("""{"id":7,"url":"https://x.uz/hook","is_active":true}""")]
+    public async Task Create_AnswerWithoutEvents_StillReturnsTheWebhook(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.Created, body);
+        var hook = await TestClients.Create(h).Webhooks.CreateAsync(
+            new Uri("https://x.uz/hook"), "topsecret", TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, hook.Id);
+        Assert.Null(hook.Events);
+    }
+
+    [Fact]
+    public async Task List_ItemWithoutEvents_StillReads()
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, """[{"id":7,"url":"https://x.uz/hook","events":null,"is_active":true},{"id":8,"url":"https://x.uz/hook2"}]""");
+        var hooks = await TestClients.Create(h).Webhooks.ListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([7L, 8L], hooks.Select(x => x.Id));
+    }
+
     [Theory]
     [InlineData("http://x.uz/hook", "Zq9secret")]
     [InlineData("https://x.uz/hook", "  ")]
@@ -86,6 +112,10 @@ public class WebhooksTests
     [InlineData("\"nope\"")]
     [InlineData("{\"a\":1}")]
     [InlineData("not json")]
+    [InlineData("[{}]")]
+    [InlineData("""[{"url":"https://x.uz/hook","events":[],"is_active":true}]""")]
+    [InlineData("""[{"id":7,"events":[],"is_active":true}]""")]
+    [InlineData("""[{"id":7,"url":null,"events":[],"is_active":true}]""")]
     public async Task List_OtherShape_InvalidResponse(string body)
     {
         var h = new FakeHttpHandler();

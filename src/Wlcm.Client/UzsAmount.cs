@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Wlcm;
 
@@ -6,6 +7,12 @@ namespace Wlcm;
 /// A non-negative amount of Uzbek so'm. Stored internally as whole tiyin (1 so'm = 100 tiyin),
 /// so no floating point is ever involved.
 /// </summary>
+/// <remarks>
+/// With <c>System.Text.Json</c> an amount is written as <c>{"tiyin":9900000}</c> and read back from the same object
+/// (<see cref="UzsAmountJsonConverter"/>), so an event or a model that holds one can be stored and restored. WLCM's own
+/// requests and responses use their own formats and are not affected.
+/// </remarks>
+[JsonConverter(typeof(UzsAmountJsonConverter))]
 public readonly record struct UzsAmount : IComparable<UzsAmount>
 {
     private const long TiyinPerSom = 100;
@@ -21,8 +28,9 @@ public readonly record struct UzsAmount : IComparable<UzsAmount>
     /// <summary>True when the amount has no tiyin part.</summary>
     public bool IsWholeSom => Tiyin % TiyinPerSom == 0;
 
-    /// <summary>The amount in whole so'm; throws <see cref="InvalidOperationException"/> when a tiyin part exists.</summary>
-    public long WholeSom => IsWholeSom
+    /// <summary>The amount in whole so'm. A method, not a property: it throws, and serializers and loggers read every property.</summary>
+    /// <exception cref="InvalidOperationException">The amount has a tiyin part (see <see cref="IsWholeSom"/>).</exception>
+    public long ToWholeSom() => IsWholeSom
         ? Tiyin / TiyinPerSom
         : throw new InvalidOperationException("The amount has a tiyin part and is not a whole number of so'm.");
 

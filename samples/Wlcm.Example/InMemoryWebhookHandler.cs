@@ -21,7 +21,7 @@ public sealed class InMemoryWebhookHandler : IWlcmWebhookHandler
     {
         ArgumentNullException.ThrowIfNull(e);
         Add(
-            $"payment:{e.PaymentId}:{(int)e.State}",
+            $"payment:{e.OrderId}:{e.PaymentId}:{(int)e.State}",
             new ReceivedEvent("payment", e.State.ToString(), e.OrderId, e.PaymentId, null, e.OccurredAt));
         return Task.CompletedTask;
     }

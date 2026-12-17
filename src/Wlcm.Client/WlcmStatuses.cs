@@ -2,10 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace Wlcm;
 
-/// <summary>The numeric payment state of an order (<c>state</c> in the status response).</summary>
+/// <summary>The numeric payment state of an order (<c>state</c> in the status response and in a payment webhook).</summary>
+/// <remarks>
+/// The status response uses all five values. A payment webhook uses three: WLCM sends <c>1</c> for both
+/// <see cref="Created"/> and <see cref="Pending"/>, and <c>-2</c> for both cancellations.
+/// </remarks>
 public enum WlcmPaymentState
 {
-    /// <summary>Cancelled after the payment was taken.</summary>
+    /// <summary>
+    /// Cancelled after the payment was taken. In a payment webhook <c>-2</c> also stands for
+    /// <see cref="CancelledBeforePayment"/>.
+    /// </summary>
     CancelledAfterPayment = -2,
 
     /// <summary>Cancelled before any payment.</summary>
@@ -14,7 +21,7 @@ public enum WlcmPaymentState
     /// <summary>Created, not yet started.</summary>
     Created = 0,
 
-    /// <summary>Payment in progress.</summary>
+    /// <summary>Payment in progress. In a payment webhook <c>1</c> also stands for <see cref="Created"/>.</summary>
     Pending = 1,
 
     /// <summary>Paid.</summary>

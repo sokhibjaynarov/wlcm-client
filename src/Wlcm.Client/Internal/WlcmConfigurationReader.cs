@@ -16,7 +16,7 @@ internal static class WlcmConfigurationReader
     {
         if (NonEmpty(section, nameof(WlcmOptions.Environment)) is { } environment)
         {
-            if (TryParseEnvironment(environment, out var parsed))
+            if (WlcmEnvironments.TryParse(environment, out var parsed))
             {
                 options.Environment = parsed;
             }
@@ -26,14 +26,15 @@ internal static class WlcmConfigurationReader
             }
         }
 
+        // Trimmed: a secrets file or an environment variable often ends with a line break.
         if (section[nameof(WlcmOptions.ApiKey)] is { } apiKey)
         {
-            options.ApiKey = apiKey;
+            options.ApiKey = apiKey.Trim();
         }
 
         if (section[nameof(WlcmOptions.ApiSecret)] is { } apiSecret)
         {
-            options.ApiSecret = apiSecret;
+            options.ApiSecret = apiSecret.Trim();
         }
 
         if (NonEmpty(section, nameof(WlcmOptions.BaseAddress)) is { } baseAddress)
@@ -50,13 +51,14 @@ internal static class WlcmConfigurationReader
 
         if (NonEmpty(section, nameof(WlcmOptions.Timeout)) is { } timeout)
         {
-            if (TimeSpan.TryParse(timeout, CultureInfo.InvariantCulture, out var parsed))
+            // TimeSpan.Parse reads "30" as 30 days and "00:05" as five minutes: insist on hours:minutes:seconds.
+            if (timeout.Count(c => c == ':') >= 2 && TimeSpan.TryParse(timeout, CultureInfo.InvariantCulture, out var parsed))
             {
                 options.Timeout = parsed;
             }
             else
             {
-                options.AddConfigurationError("Wlcm: the configuration value Timeout is not a time span (invariant format, for example 00:00:30).");
+                options.AddConfigurationError("Wlcm: the configuration value Timeout is not a time span (hours:minutes:seconds, for example 00:00:30).");
             }
         }
     }
@@ -64,21 +66,6 @@ internal static class WlcmConfigurationReader
     /// <summary>The trimmed value, or <see langword="null"/> when the key is absent or blank (the default stays).</summary>
     private static string? NonEmpty(IConfiguration section, string key) =>
         section[key] is { } value && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
-
-    /// <summary>Accepts an environment name only (case-insensitive); numbers and flag lists are refused.</summary>
-    private static bool TryParseEnvironment(string value, out WlcmEnvironment environment)
-    {
-        foreach (var name in Enum.GetNames<WlcmEnvironment>())
-        {
-            if (string.Equals(name, value, StringComparison.OrdinalIgnoreCase))
-            {
-                return Enum.TryParse(name, out environment);
-            }
-        }
-
-        environment = default;
-        return false;
-    }
 }
 
 /// <summary>Signals <see cref="IOptionsMonitor{TOptions}"/> to rebuild <see cref="WlcmOptions"/> when the configuration reloads.</summary>

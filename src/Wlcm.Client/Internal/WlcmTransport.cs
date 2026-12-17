@@ -10,6 +10,11 @@ namespace Wlcm;
 /// Sends one request and maps every failure to <see cref="WlcmApiException"/>. Never retries.
 /// Exceptions and logs carry the method, the path without its query and the status, nothing else.
 /// </summary>
+/// <remarks>
+/// Whatever the handler pipeline throws (a resilience timeout, a broken circuit, a handler's own exception) becomes a
+/// <see cref="WlcmApiException"/> with the original as its inner exception, so a write that may have reached WLCM
+/// always says <c>OutcomeUnknown</c>. Only the caller's own cancellation passes through unchanged.
+/// </remarks>
 internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> credentials, ILogger logger)
 {
     public async Task<T> SendAsync<T>(
@@ -61,11 +66,22 @@ internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> crede
 
         using var request = new HttpRequestMessage(method, new Uri(pathAndQuery, UriKind.Relative));
         request.Options.Set(WlcmRequestOptions.Credentials, resolved);
+        if (isWrite)
+        {
+            request.Options.Set(WlcmRequestOptions.WriteGuard, new WlcmWriteGuard());
+        }
         if (jsonBody is not null)
         {
             var content = new ByteArrayContent(jsonBody);
             content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
             request.Content = content;
+        }
+        else if (isWrite)
+        {
+            // An empty content, never none. When a pooled connection drops before the answer, SocketsHttpHandler sends
+            // a request that has no content again on a new connection, whatever its method: a second activate or
+            // refund. A request with a content, even an empty one, is not resent.
+            request.Content = new ByteArrayContent([]);
         }
 
         var started = Stopwatch.GetTimestamp();
@@ -74,15 +90,11 @@ internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> crede
         {
             response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        catch (Exception ex) when (!ct.IsCancellationRequested || ex is not OperationCanceledException)
         {
-            WlcmLog.NoResponse(logger, method.Method, path, ex.GetType().Name, ElapsedMs(started));
-            throw new WlcmApiException(method.Method, path, null, null, null, isWrite, ex);
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            // The HttpClient timeout, not the caller's cancellation.
-            WlcmLog.NoResponse(logger, method.Method, path, "timeout", ElapsedMs(started));
+            // Anything but the caller's own cancellation: the HttpClient timeout, a network failure, or whatever an
+            // added handler throws. The request may have left, so a write is "outcome unknown".
+            WlcmLog.NoResponse(logger, method.Method, path, ex is OperationCanceledException ? "timeout" : ex.GetType().Name, ElapsedMs(started));
             throw new WlcmApiException(method.Method, path, null, null, null, isWrite, ex);
         }
 

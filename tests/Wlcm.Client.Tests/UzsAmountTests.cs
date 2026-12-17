@@ -14,8 +14,8 @@ public class UzsAmountTests
     [Fact] public void NegativeSom_Throws() => Assert.Throws<ArgumentOutOfRangeException>(() => UzsAmount.FromSom(-1m));
     [Fact] public void FromSom_Overflow_Throws() => Assert.Throws<OverflowException>(() => UzsAmount.FromSom(long.MaxValue));
     [Fact] public void FromSom_DecimalOverflow_Throws() => Assert.Throws<OverflowException>(() => UzsAmount.FromSom(decimal.MaxValue - 1));
-    [Fact] public void WholeSom_WithTiyin_Throws() => Assert.Throws<InvalidOperationException>(() => UzsAmount.FromTiyin(6624).WholeSom);
-    [Fact] public void WholeSom_Whole_Returns() => Assert.Equal(66, UzsAmount.FromTiyin(6600).WholeSom);
+    [Fact] public void WholeSom_WithTiyin_Throws() => Assert.Throws<InvalidOperationException>(() => UzsAmount.FromTiyin(6624).ToWholeSom());
+    [Fact] public void WholeSom_Whole_Returns() => Assert.Equal(66, UzsAmount.FromTiyin(6600).ToWholeSom());
     [Fact] public void IsWholeSom() { Assert.True(UzsAmount.FromTiyin(6600).IsWholeSom); Assert.False(UzsAmount.FromTiyin(6624).IsWholeSom); }
     [Fact] public void Som_IsDecimal() => Assert.Equal(66.24m, UzsAmount.FromTiyin(6624).Som);
     [Fact] public void ToString_Invariant() => Assert.Equal("66.24 UZS", UzsAmount.FromTiyin(6624).ToString());
@@ -65,4 +65,59 @@ public class UzsAmountTests
     [InlineData(typeof(SomStringConverter), "10")]
     public void Converters_Read_Invalid_ThrowsJsonException(Type converter, string json) =>
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<UzsAmount>(json, Options(converter)));
+
+    // Outside WLCM's wire models (an application that stores an event or returns an amount): plain JsonSerializer.
+
+    private sealed record Stored(UzsAmount Amount, UzsAmount? Optional);
+
+    [Theory]
+    [InlineData(0, """{"tiyin":0}""")]
+    [InlineData(99_000_00, """{"tiyin":9900000}""")]
+    [InlineData(5_000_050, """{"tiyin":5000050}""")]
+    public void Json_Default_WritesTiyinObject(long tiyin, string json) =>
+        Assert.Equal(json, JsonSerializer.Serialize(UzsAmount.FromTiyin(tiyin)));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99_000_00)]
+    [InlineData(5_000_050)]
+    public void Json_Default_RoundTrips(long tiyin)
+    {
+        var stored = new Stored(UzsAmount.FromTiyin(tiyin), UzsAmount.FromTiyin(tiyin));
+        var read = JsonSerializer.Deserialize<Stored>(JsonSerializer.Serialize(stored));
+        Assert.Equal(stored, read);
+    }
+
+    [Fact]
+    public void Json_Default_NullOptionalAmount_RoundTrips()
+    {
+        var read = JsonSerializer.Deserialize<Stored>(JsonSerializer.Serialize(new Stored(UzsAmount.FromSom(1), null)));
+        Assert.Equal(new Stored(UzsAmount.FromSom(1), null), read);
+    }
+
+    [Fact]
+    public void Json_Default_PaymentEventWithTiyin_Serializes()
+    {
+        var e = new WlcmPaymentEvent("inv-1", 15, 77, UzsAmount.FromTiyin(5_000_050), WlcmPaymentState.Success, WlcmProvider.Click, 1766000000123);
+        Assert.Contains("\"Amount\":{\"tiyin\":5000050}", JsonSerializer.Serialize(e), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"tiyin":150,"Som":1.5,"IsWholeSom":false}""", 150)]
+    [InlineData("""{"Tiyin":150}""", 150)]
+    [InlineData("""{"note":{"a":[1]},"tiyin":7}""", 7)]
+    public void Json_Default_Read_IgnoresOtherProperties(string json, long tiyin) =>
+        Assert.Equal(tiyin, JsonSerializer.Deserialize<UzsAmount>(json).Tiyin);
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("\"5\"")]
+    [InlineData("{}")]
+    [InlineData("""{"tiyin":-1}""")]
+    [InlineData("""{"tiyin":1.5}""")]
+    [InlineData("""{"tiyin":"5"}""")]
+    [InlineData("""{"tiyin":null}""")]
+    [InlineData("[5]")]
+    public void Json_Default_Read_Invalid_ThrowsJsonException(string json) =>
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<UzsAmount>(json));
 }

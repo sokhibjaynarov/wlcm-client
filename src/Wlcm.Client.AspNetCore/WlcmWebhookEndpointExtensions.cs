@@ -26,6 +26,7 @@ public static partial class WlcmWebhookEndpointExtensions
     /// <param name="options">Optional verification checks such as the maximum event age.</param>
     /// <returns>The endpoint convention builder; anonymous access and API-description exclusion are already applied.</returns>
     /// <exception cref="ArgumentException"><paramref name="secretKey"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="THandler"/> is not registered in the service collection under its own type.</exception>
     public static RouteHandlerBuilder MapWlcmWebhook<THandler>(
         this IEndpointRouteBuilder endpoints,
         string pattern,
@@ -47,6 +48,7 @@ public static partial class WlcmWebhookEndpointExtensions
     /// <param name="secretKeyProvider">Returns the current webhook <c>secret_key</c>; an empty result fails the request with 500.</param>
     /// <param name="options">Optional verification checks such as the maximum event age.</param>
     /// <returns>The endpoint convention builder; anonymous access and API-description exclusion are already applied.</returns>
+    /// <exception cref="InvalidOperationException"><typeparamref name="THandler"/> is not registered in the service collection under its own type.</exception>
     public static RouteHandlerBuilder MapWlcmWebhook<THandler>(
         this IEndpointRouteBuilder endpoints,
         string pattern,
@@ -56,6 +58,15 @@ public static partial class WlcmWebhookEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentNullException.ThrowIfNull(secretKeyProvider);
+
+        // Fail when the application starts, not on the first delivery: an unregistered handler would answer 500 to
+        // every webhook, and WLCM gives up after a few retries.
+        if (endpoints.ServiceProvider.GetService<IServiceProviderIsService>() is { } registered
+            && !registered.IsService(typeof(THandler)))
+        {
+            throw new InvalidOperationException(
+                $"The WLCM webhook handler {typeof(THandler)} is not registered. Register it under its own type, for example services.AddScoped<{typeof(THandler).Name}>().");
+        }
 
         // The RequestDelegate overload avoids parameter binding (trimming and AOT friendly) but returns the
         // general convention builder; the contract is a RouteHandlerBuilder, so wrap it.

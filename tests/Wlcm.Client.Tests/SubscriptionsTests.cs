@@ -37,7 +37,7 @@ public class SubscriptionsTests
             9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken);
 
         Assert.True(charge.Succeeded);
-        Assert.Equal(99_000, charge.Amount.WholeSom);
+        Assert.Equal(99_000, charge.Amount.ToWholeSom());
     }
 
     [Fact]
@@ -102,6 +102,69 @@ public class SubscriptionsTests
         Assert.Equal("?subscription_payment_id=77", h.Requests[0].Uri.Query);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Refund_NonPositivePaymentId_Throws_NoRequest(long subscriptionPaymentId)
+    {
+        var h = new FakeHttpHandler();
+        var client = TestClients.Create(h);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.Subscriptions.RefundPaymentAsync(9, subscriptionPaymentId, TestContext.Current.CancellationToken));
+        Assert.Empty(h.Requests);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"detail":"Card not found","code":"card_not_found"}""")]
+    [InlineData("""{"subscription_id":9,"payment_id":77,"amount":99000}""")]
+    public async Task Charge_2xxWithoutStatus_IsInvalidResponse_OutcomeUnknown(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() => TestClients.Create(h).Subscriptions.ChargeAsync(
+            9, new ChargeRequest(UzsAmount.FromSom(99_000), "cid-123", "inv-43"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.True(ex.OutcomeUnknown);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"id":9,"external_order_id":"sub-1","external_user_id":"cook-7","amount":99000}""")]
+    [InlineData("""{"id":9,"external_order_id":null,"external_user_id":"cook-7","amount":99000,"status":"active"}""")]
+    public async Task Get_2xxWithoutIdStatusOrOwnIds_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            TestClients.Create(h).Subscriptions.GetAsync(9, TestContext.Current.CancellationToken));
+
+        Assert.Equal("invalid_response", ex.ErrorCode);
+        Assert.False(ex.OutcomeUnknown);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"subscription_id":9,"subscription_payment_id":77,"fiscal_number":null,"fiscal_sign":"abc","is_refund":false}""")]
+    public async Task GetFiscalReceipt_2xxWithoutNumberOrSign_IsInvalidResponse(string body)
+    {
+        var h = new FakeHttpHandler();
+        h.Enqueue(HttpStatusCode.OK, body);
+        var ex = await Assert.ThrowsAsync<WlcmApiException>(() =>
+            TestClients.Create(h).Subscriptions.GetFiscalReceiptAsync(9, 77, TestContext.Current.CancellationToken));
+
+        Assert.Equal("invalid_response", ex.ErrorCode);
+    }
+
+    [Fact]
+    public void ChargeRequest_ToString_HidesCardId()
+    {
+        var text = new ChargeRequest(UzsAmount.FromSom(99_000), "cid-secret-ish", "inv-43").ToString();
+        Assert.DoesNotContain("cid-secret-ish", text, StringComparison.Ordinal);
+        Assert.Contains("inv-43", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Create_ReturnsPending()
     {
@@ -114,7 +177,7 @@ public class SubscriptionsTests
         Assert.Equal("""{"external_order_id":"sub-1","external_user_id":"cook-7","amount":99000,"return_url":"https://x.uz/r"}""", Body(h.Requests[0]));
         Assert.Equal(WlcmSubscriptionStatus.Pending, sub.Status);
         Assert.Equal(9, sub.Id);
-        Assert.Equal(99_000, sub.Amount.WholeSom);
+        Assert.Equal(99_000, sub.Amount.ToWholeSom());
         Assert.NotNull(sub.CreatedAt);
         Assert.True(sub.AdditionalData!.ContainsKey("extra"));
     }
