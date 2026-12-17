@@ -67,10 +67,10 @@ public sealed record WlcmOrderInfo(
 /// <param name="CheckoutUrl">URL to send the payer to.</param>
 public sealed record WlcmPaymentLink(long OrderId, string? ExternalId, Uri CheckoutUrl);
 
-/// <summary>The payment providers enabled for a partner.</summary>
+/// <summary>The payment providers configured for a partner.</summary>
 /// <param name="PartnerId">Partner ID.</param>
 /// <param name="UsePercent">Whether provider percentages apply.</param>
-/// <param name="Providers">The providers.</param>
+/// <param name="Providers">The providers; can be empty.</param>
 public sealed record WlcmPaymentProviders(long PartnerId, bool UsePercent, IReadOnlyList<WlcmPaymentProviderInfo> Providers);
 
 /// <summary>One payment provider.</summary>

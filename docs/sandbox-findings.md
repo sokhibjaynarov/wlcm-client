@@ -31,9 +31,16 @@ Imzo tekshiruvidan o'tganini status ko'rsatadi: `401 invalid_signature` — imzo
 
 Sandbox panelidagi POST formasi body'da faqat `name` so'raydi (panelning umumiy kartasidagi "username, password" matni eskirgan). `WlcmOnboardingClient` `{name}` yuboradi — to'g'ri. `tools/onboard.cs` API'ga qarshi ishga tushirilmadi.
 
+## Kutubxonaning sandbox testlari (2026-12-17)
+
+`dotnet test --project tests/Wlcm.Client.SandboxTests`, kutubxonaning o'z imzo va modellari bilan: 8 tadan 7 tasi o'tdi.
+
+- O'tdi: `partners/me`; order yaratish, status, Click va Payme link, bekor qilish; status `amount` 50000 tiyin bo'lib o'qiladi; takror `external_id` → 409 `conflict`; Click checkout (summa tiyinda yuboriladi, status 500 so'm qaytaradi); webhook yaratish, ro'yxat, o'chirib qo'yish (`is_active: false`), deliveries, o'chirish; obuna yaratish, olish, bekor qilish.
+- `GET /api/v1/integrations/partners/{id}/payment-providers`: imzo qabul qilindi, javob o'qildi, lekin `providers` bo'sh massiv (`[]`). Kalit bo'lmaganida `null` kelib, test boshqa xato bilan yiqilardi. Shu run'da Click va Payme link hamda Click checkout ishladi, demak ro'yxat to'lovga ruxsat bermaydi: u hamkorning provayder sozlamalari (label, ikonka, foiz), sandbox hamkorida sozlanmagan. Test endi ro'yxat tarkibini emas, shaklini tekshiradi (`partner_id` o'z ID'miz, har provayderda `label` bor); u qayta ishga tushirilishi kerak.
+
 ## Sinalmaganlar
 
-Subscriptions, webhook boshqaruvi, `payment-providers`, `fiscalization/register`, split va fiskal summalarining birligi, query'dagi maxsus belgilar. Ular `/api/v1` prefiksi bilan deb olinadi; Task 13 sandbox testlari tekshiradi.
+Obunani faollashtirish, yechish, refund va fiskal chek (WLCM'da bog'langan karta kerak), `fiscalization/register`, split va fiskal summalarining birligi, query'dagi maxsus belgilar, webhook'ning haqiqiy yetkazilishi, onboarding API.
 
 ## Karta (R6)
 

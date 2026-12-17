@@ -28,7 +28,11 @@ public interface IWlcmOrders
     /// <exception cref="WlcmApiException">The call failed.</exception>
     Task<WlcmPaymentLink> GenerateLinkAsync(long orderId, WlcmProvider provider, Uri returnUrl, CancellationToken ct = default);
 
-    /// <summary>Lists the payment providers enabled for a partner. Safe to repeat.</summary>
+    /// <summary>
+    /// Lists the payment providers configured for a partner (labels, icons, percentages). Safe to repeat.
+    /// The list can be empty: the sandbox partner gets <c>[]</c> while Click and Payme links and checkout work,
+    /// so use it for display, not to decide which providers can take a payment.
+    /// </summary>
     /// <exception cref="WlcmApiException">The call failed.</exception>
     Task<WlcmPaymentProviders> GetPaymentProvidersAsync(long partnerId, CancellationToken ct = default);
 }

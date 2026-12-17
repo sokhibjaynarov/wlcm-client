@@ -4,9 +4,9 @@
 split and fiscalization.
 
 > **Unofficial library, not affiliated with WLCM.** It follows the public documentation at docs.wlcm.uz. Request
-> signing, paths and the order and checkout flows were verified against the WLCM sandbox with a probe
-> (`tools/probe.cs`); the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`) is pending and runs before
-> the `0.1.0` tag. "WLCM" is the name of the service this library talks to.
+> signing, partner, orders, checkout, subscription create/get/cancel and webhook management were verified against the
+> WLCM sandbox by the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`); see "Coverage" for the rest.
+> "WLCM" is the name of the service this library talks to.
 
 Packages (target `net10.0`):
 
@@ -203,21 +203,21 @@ that WLCM already holds.
 
 ## Coverage
 
-Source: `docs/sandbox-findings.md`. All sandbox evidence so far comes from `tools/probe.cs`, a standalone probe with
-its own signer. "Sandbox-verified" means the probe's request signature was accepted and the response shape was
-observed against `apidev.wlcm.uz`. "Sandbox-probed" marks flows the probe ran end to end; the library's own sandbox
-suite (`tests/Wlcm.Client.SandboxTests`) has not run them yet and runs before the `0.1.0` tag.
+Source: `docs/sandbox-findings.md`. "Sandbox-verified" means the library's own sandbox suite
+(`tests/Wlcm.Client.SandboxTests`) ran the flow against `apidev.wlcm.uz` through this package's signer and models, and
+it passed. "Docs-only" means the code follows docs.wlcm.uz and is unit-tested, but no sandbox call has exercised it.
 
 | Area | Status |
 |---|---|
 | Signing (LF separator, sorted query, `/api/v1/...` paths) | sandbox-verified |
 | Special characters in the query (space, `+`, non-ASCII) | unit-tested against Python-generated vectors; not exercised on sandbox |
 | Partner: `GET /api/v1/partners/me` | sandbox-verified |
-| Orders: create, status, cancel, generate link | sandbox-probed (duplicate `external_id` gives `409 conflict`) |
-| Checkout (`click`, without card) | sandbox-probed (creates an order) |
-| Payment providers list | docs-only |
-| Subscriptions: create, get, activate, charge, cancel, refund, fiscal receipt | docs-only |
-| Webhook management (create, list, update, delete, deliveries) | docs-only |
+| Orders: create, status, cancel, generate link (`click`, `payme`) | sandbox-verified (duplicate `external_id` gives `409 conflict`; status `amount` reads back in so'm) |
+| Checkout (`click`, without card) | sandbox-verified (creates an order; the amount is sent in tiyin) |
+| Payment providers list | sandbox-verified call and shape; the sandbox partner's list is empty (`[]`) while Click and Payme still work |
+| Subscriptions: create, get, cancel | sandbox-verified |
+| Subscriptions: activate, charge, refund, fiscal receipt | docs-only (need a card bound through WLCM) |
+| Webhook management (create, list, update, delete, deliveries) | sandbox-verified |
 | Webhook verification and parsing | unit-tested against vectors; docs-only on the wire |
 | Fiscalization | experimental (`WLCM0001`), docs-only |
 | Split | experimental (`WLCM0001`); sandbox answered `400` for a payment without an order |

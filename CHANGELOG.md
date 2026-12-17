@@ -6,9 +6,9 @@ Before `1.0.0` the API may change between minor versions.
 
 ## [0.1.0] - 2026-12-17
 
-First release. Request signing, paths and the order and checkout flows were verified against the WLCM sandbox with
-a probe (`tools/probe.cs`); the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`) is pending and runs
-before the `0.1.0` tag. See the coverage table in the README.
+First release. Request signing, partner, orders, checkout, subscription create/get/cancel and webhook management
+were verified against the WLCM sandbox by the library's own sandbox suite (`tests/Wlcm.Client.SandboxTests`). See the
+coverage table in the README for what is docs-only.
 
 ### Added
 
