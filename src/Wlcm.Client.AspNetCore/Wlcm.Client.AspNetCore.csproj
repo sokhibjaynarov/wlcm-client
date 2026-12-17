@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Wlcm.AspNetCore</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Wlcm.Client.AspNetCore</PackageId>
+    <Description>ASP.NET Core webhook endpoint for the WLCM payment API (wlcm.uz).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Wlcm.Client/Wlcm.Client.csproj" />
+  </ItemGroup>
+</Project>
