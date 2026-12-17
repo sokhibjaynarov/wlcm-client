@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Wlcm;
 
 var environment = WlcmEnvironment.Sandbox;
@@ -53,38 +54,54 @@ using var http = new HttpClient
 var summary = new List<(string Step, string Variant, string Path, string Status)>();
 var seps = new (string Name, string Value)[] { ("LF", "\n"), ("backslash-n", "\\n") };
 
-// ---- Step 1: find the working (path, separator) pair ----
+// ---- Step 1: identity endpoint x BOTH separators on every path (R5) ----
 Console.WriteLine("== Step 1: identity endpoint x separator ==");
-string? workingSep = null;
-string? workingSepName = null;
+var decisions = new List<string>();
+var step1 = new Dictionary<string, int[]>();
 foreach (var path in new[] { "/api/v1/integrations/me", "/api/v1/partners/me", "/partners/me" })
 {
-    foreach (var (name, value) in seps)
+    var results = new int[seps.Length];
+    for (var k = 0; k < seps.Length; k++)
     {
-        var (status, _) = await SendAsync("GET", path, null, path, value);
-        summary.Add(("1", name, path, status.ToString(CultureInfo.InvariantCulture)));
-        if (status is >= 200 and < 300)
-        {
-            workingSep = value;
-            workingSepName = name;
-            break;
-        }
+        var (status, _) = await SendAsync("GET", path, null, path, seps[k].Value);
+        results[k] = status;
+        summary.Add(("1", seps[k].Name, path, status.ToString(CultureInfo.InvariantCulture)));
     }
 
-    if (workingSep is not null)
+    step1[path] = results;
+}
+
+var sepIndex = -1;
+foreach (var (path, r) in step1)
+{
+    var decided = DecideIndex(r);
+    if (decided >= 0)
     {
+        sepIndex = decided;
+        decisions.Add($"DECIDED: {seps[sepIndex].Name} on {path}");
         break;
     }
 }
 
-if (workingSep is null)
+var ambiguous = false;
+if (sepIndex < 0)
 {
-    PrintSummary();
-    return Fail("Step 1: no 2xx for any path/separator pair. Stopping.");
+    if (!step1.Values.Any(r => r.Any(s => s is >= 200 and < 300)))
+    {
+        PrintSummary();
+        return Fail("Step 1: no 2xx for any path/separator pair. Stopping.");
+    }
+
+    ambiguous = step1.Values.Any(r => r.All(s => s is >= 200 and < 300));
+    decisions.Add(ambiguous
+        ? "AMBIGUOUS: server did not reject the wrong separator"
+        : "UNDECIDED: step 1 gave 2xx for one variant but no 401/403 for the other");
+    sepIndex = 0;
 }
 
-Console.WriteLine($"-> working separator: {workingSepName}");
-var sep = workingSep;
+// LF until decided; marked clearly if it stays undecided.
+var sep = seps[sepIndex].Value;
+Console.WriteLine("-> " + decisions[^1]);
 
 // ---- Step 2: query canonicalization ----
 Console.WriteLine("== Step 2: query canonicalization ==");
@@ -109,14 +126,71 @@ foreach (var path in new[] { "/api/v1/payments/1/split", "/payments/1/split" })
 // ---- Step 4: order lifecycle ----
 Console.WriteLine("== Step 4: order lifecycle ==");
 const string integrations = "/api/v1/integrations";
-var orderExternalId = $"probe-{Now()}";
-var orderBody = $$"""{"external_id": "{{orderExternalId}}", "amount": 50000, "return_url": "https://example.com/return", "description": "probe"}""";
-var (createStatus, createJson) = await SendAsync("POST", $"{integrations}/orders", orderBody, $"{integrations}/orders", sep);
-summary.Add(("4", "create", $"{integrations}/orders", createStatus.ToString(CultureInfo.InvariantCulture)));
-var orderId = FindId(createJson);
-if (orderId is null)
+string orderExternalId = "";
+string orderBody = "";
+string? orderId = null;
+JsonNode? orderIdNode = null;
+
+string NewOrderBody(string externalId) => new JsonObject
 {
-    Console.WriteLine("-> no order id found in the create response; skipping status/link/cancel.");
+    ["external_id"] = externalId,
+    ["amount"] = 50000,
+    ["return_url"] = "https://example.com/return",
+    ["description"] = "probe",
+}.ToJsonString();
+
+if (ambiguous)
+{
+    var created = new List<(int Index, int Status, string? Id, JsonNode? Node, string ExternalId)>();
+    for (var k = 0; k < seps.Length; k++)
+    {
+        var externalId = $"probe-{Now()}-{k}";
+        var (status, json) = await SendAsync("POST", $"{integrations}/orders", NewOrderBody(externalId), $"{integrations}/orders", seps[k].Value);
+        summary.Add(("4", "create-" + seps[k].Name, $"{integrations}/orders", status.ToString(CultureInfo.InvariantCulture)));
+        var (id, node) = FindId(json);
+        created.Add((k, status, id, node, externalId));
+    }
+
+    var decided = DecideIndex(created.Select(c => c.Status).ToArray());
+    if (decided >= 0)
+    {
+        sepIndex = decided;
+        sep = seps[sepIndex].Value;
+        decisions.Add($"DECIDED: {seps[sepIndex].Name} on {integrations}/orders");
+    }
+    else
+    {
+        decisions.Add("UNDECIDED: still undecided after step 4, continuing with LF");
+    }
+
+    Console.WriteLine("-> " + decisions[^1]);
+    foreach (var c in created)
+    {
+        if (c.Index == sepIndex && c.Id is not null)
+        {
+            (orderId, orderIdNode, orderExternalId) = (c.Id, c.Node, c.ExternalId);
+            orderBody = NewOrderBody(c.ExternalId);
+        }
+        else if (c.Id is not null)
+        {
+            var extra = $"{integrations}/orders/{c.Id}/cancel";
+            var (cn, _) = await SendAsync("POST", extra, "", extra, seps[c.Index].Value);
+            summary.Add(("4", "cancel-extra", extra, cn.ToString(CultureInfo.InvariantCulture)));
+        }
+    }
+}
+else
+{
+    orderExternalId = $"probe-{Now()}";
+    orderBody = NewOrderBody(orderExternalId);
+    var (createStatus, createJson) = await SendAsync("POST", $"{integrations}/orders", orderBody, $"{integrations}/orders", sep);
+    summary.Add(("4", "create", $"{integrations}/orders", createStatus.ToString(CultureInfo.InvariantCulture)));
+    (orderId, orderIdNode) = FindId(createJson);
+}
+
+if (orderId is null || orderIdNode is null)
+{
+    Console.WriteLine("-> no order id found for the order; skipping status/link/cancel.");
 }
 else
 {
@@ -124,7 +198,12 @@ else
     var (st, _) = await SendAsync("GET", statusPath, null, statusPath, sep);
     summary.Add(("4", "status", statusPath, st.ToString(CultureInfo.InvariantCulture)));
 
-    var linkBody = $$"""{"order_id": {{orderId}}, "payment_provider": "click", "return_url": "https://example.com/return"}""";
+    var linkBody = new JsonObject
+    {
+        ["order_id"] = orderIdNode.DeepClone(),
+        ["payment_provider"] = "click",
+        ["return_url"] = "https://example.com/return",
+    }.ToJsonString();
     var (lk, _) = await SendAsync("POST", $"{integrations}/generate/link", linkBody, $"{integrations}/generate/link", sep);
     summary.Add(("4", "link", $"{integrations}/generate/link", lk.ToString(CultureInfo.InvariantCulture)));
 
@@ -137,10 +216,16 @@ else
 Console.WriteLine("== Step 5: checkout ==");
 foreach (var prefix in new[] { "/api/v1/integrations", "/integrations" })
 {
-    var body = $$"""{"external_id": "probe-c-{{Now()}}", "amount": 50000, "payment_provider": "click", "return_url": "https://example.com/return"}""";
+    var body = new JsonObject
+    {
+        ["external_id"] = $"probe-c-{Now()}",
+        ["amount"] = 50000,
+        ["payment_provider"] = "click",
+        ["return_url"] = "https://example.com/return",
+    }.ToJsonString();
     var (status, json) = await SendAsync("POST", $"{prefix}/checkout", body, $"{prefix}/checkout", sep);
     summary.Add(("5", "checkout", $"{prefix}/checkout", status.ToString(CultureInfo.InvariantCulture)));
-    var id = FindId(json);
+    var (id, _) = FindId(json);
     if (id is not null)
     {
         var cancelPath = $"{prefix}/orders/{id}/cancel";
@@ -153,8 +238,8 @@ foreach (var prefix in new[] { "/api/v1/integrations", "/integrations" })
 Console.WriteLine("== Step 6: duplicate external_id ==");
 var (dupStatus, dupJson) = await SendAsync("POST", $"{integrations}/orders", orderBody, $"{integrations}/orders", sep);
 summary.Add(("6", "duplicate", $"{integrations}/orders", dupStatus.ToString(CultureInfo.InvariantCulture)));
-var dupId = FindId(dupJson);
-if (dupId is not null && dupId != orderId)
+var (dupId, _) = FindId(dupJson);
+if (orderId is not null && dupId is not null && dupId != orderId)
 {
     var cancelPath = $"{integrations}/orders/{dupId}/cancel";
     var (cn, _) = await SendAsync("POST", cancelPath, "", cancelPath, sep);
@@ -171,6 +256,11 @@ void PrintSummary()
     Console.WriteLine();
     Console.WriteLine("== Summary (paste this back) ==");
     Console.WriteLine($"environment: {environment}");
+    foreach (var d in decisions)
+    {
+        Console.WriteLine(d);
+    }
+
     Console.WriteLine($"{"step",-5}{"variant",-14}{"status",-8}path");
     foreach (var row in summary)
     {
@@ -253,35 +343,50 @@ static string Encode(string value)
     return sb.ToString();
 }
 
-// Looks for an order id in the response: root id/order_id, or the same under data/order.
-static string? FindId(string json)
+// A variant is decided when exactly one separator got 2xx and the other 401/403.
+static int DecideIndex(int[] statuses)
+{
+    if (statuses.Length != 2)
+    {
+        return -1;
+    }
+
+    static bool Ok(int s) => s is >= 200 and < 300;
+    static bool Denied(int s) => s is 401 or 403;
+    if (Ok(statuses[0]) && Denied(statuses[1]))
+    {
+        return 0;
+    }
+
+    return Ok(statuses[1]) && Denied(statuses[0]) ? 1 : -1;
+}
+
+// Looks for an order id (root, data or order; id or order_id). Keeps the JSON kind (number or string).
+static (string? Text, JsonNode? Node) FindId(string json)
 {
     try
     {
-        using var doc = JsonDocument.Parse(json);
-        return FindIdIn(doc.RootElement) ?? Nested(doc.RootElement, "data") ?? Nested(doc.RootElement, "order");
+        var root = JsonNode.Parse(json);
+        return FindIdIn(root) is { } a ? a : FindIdIn(root?["data"]) is { } b ? b : FindIdIn(root?["order"]) ?? (null, null);
     }
     catch (JsonException)
     {
-        return null;
+        return (null, null);
     }
 }
 
-static string? Nested(JsonElement root, string name) =>
-    root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var inner) ? FindIdIn(inner) : null;
-
-static string? FindIdIn(JsonElement element)
+static (string? Text, JsonNode? Node)? FindIdIn(JsonNode? node)
 {
-    if (element.ValueKind != JsonValueKind.Object)
+    if (node is not JsonObject obj)
     {
         return null;
     }
 
     foreach (var key in new[] { "id", "order_id" })
     {
-        if (element.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.Number or JsonValueKind.String)
+        if (obj[key] is JsonValue v && v.GetValueKind() is JsonValueKind.Number or JsonValueKind.String)
         {
-            return v.ToString();
+            return (v.ToString(), v.DeepClone());
         }
     }
 
