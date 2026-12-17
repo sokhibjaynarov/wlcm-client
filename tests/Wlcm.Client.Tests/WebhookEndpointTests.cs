@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Testing;
 using Wlcm.AspNetCore;
 using Xunit;
 
@@ -128,6 +129,25 @@ public class WebhookEndpointTests
         var response = await client.PostAsync("/wlcm/webhook", Json("not json"), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(0, handler.Payments);
+    }
+
+    [Fact]
+    public async Task SignedButUnreadablePayload_500_HandlerNotCalled()
+    {
+        const long timestamp = 1766000000123;
+        var body = $$"""{"order_id":"abc","payment_id":77,"state":2,"amount":"990.00","timestamp":{{timestamp}},"signature":"{{Hmac(Secret, $"abc:77:2:{timestamp}")}}"}""";
+        var (app, client, handler) = await StartAsync(configure: s => s.AddFakeLogging());
+        await using var _ = app;
+        var response = await client.PostAsync("/wlcm/webhook", Json(body), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(0, handler.Payments);
+
+        var records = app.Services.GetFakeLogCollector().GetSnapshot().Where(r => r.Category == "Wlcm.AspNetCore.Webhook").ToList();
+        var record = Assert.Single(records);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, record.Level);
+        Assert.Contains(nameof(WlcmWebhookError.InvalidPayload), record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("990", record.Message, StringComparison.Ordinal);
     }
 
     [Fact]

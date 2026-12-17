@@ -14,8 +14,10 @@ public static partial class WlcmWebhookEndpointExtensions
 
     /// <summary>
     /// Maps a <c>POST</c> endpoint that verifies the WLCM webhook signature and calls <typeparamref name="THandler"/>.
-    /// Answers <c>200</c> with an empty body on success, <c>400</c> for a malformed body, <c>401</c> for a failed
-    /// verification, <c>413</c> above 64 KB, and <c>500</c> when the handler throws (WLCM retries those).
+    /// Answers <c>200</c> with an empty body on success, <c>400</c> for a body that is not a JSON object, <c>401</c>
+    /// for a failed verification or an event older than <see cref="WlcmWebhookParseOptions.MaxAge"/> (WLCM does not
+    /// retry either), <c>413</c> above 64 KB, and <c>500</c> when a verified payload cannot be read
+    /// (<see cref="WlcmWebhookError.InvalidPayload"/>) or the handler throws (WLCM retries those).
     /// </summary>
     /// <typeparam name="THandler">The handler, resolved from the request scope.</typeparam>
     /// <param name="endpoints">The route builder.</param>
@@ -93,6 +95,13 @@ public static partial class WlcmWebhookEndpointExtensions
         {
             parsed = WlcmWebhookParser.Parse(body, secret, options, services.GetService<TimeProvider>());
         }
+        catch (WlcmWebhookException ex) when (ex.Error == WlcmWebhookError.InvalidPayload)
+        {
+            // A genuine (verified) event this package cannot read: 500 makes WLCM retry and shows in its delivery log.
+            LogInvalidPayload(logger, ex.Error.ToString());
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return;
+        }
         catch (WlcmWebhookException ex)
         {
             LogRejected(logger, ex.Error.ToString());
@@ -149,4 +158,7 @@ public static partial class WlcmWebhookEndpointExtensions
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "WLCM {Kind} webhook accepted.")]
     private static partial void LogAccepted(ILogger logger, string kind);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "WLCM webhook verified but its payload could not be read: {Error}. Answered 500 so WLCM retries.")]
+    private static partial void LogInvalidPayload(ILogger logger, string error);
 }

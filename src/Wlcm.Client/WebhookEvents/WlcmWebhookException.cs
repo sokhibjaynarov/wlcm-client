@@ -3,7 +3,10 @@ namespace Wlcm;
 /// <summary>Why an incoming webhook was refused.</summary>
 public enum WlcmWebhookError
 {
-    /// <summary>The body is not a JSON object, or a required field is missing or has the wrong shape.</summary>
+    /// <summary>
+    /// The body is not valid UTF-8 JSON or not a JSON object. Raised only before the signature is verified, so the
+    /// request is unauthenticated input (the ASP.NET Core endpoint answers <c>400</c>).
+    /// </summary>
     MalformedJson,
 
     /// <summary>The <c>signature</c> field is absent or not a string.</summary>
@@ -17,6 +20,13 @@ public enum WlcmWebhookError
 
     /// <summary>The signature is valid but the event's timestamp is outside <see cref="WlcmWebhookParseOptions.MaxAge"/>.</summary>
     Expired,
+
+    /// <summary>
+    /// The signature is valid, but a signed field cannot be converted to its type (for example a non-numeric
+    /// <c>order_id</c>). The event is genuine, so the ASP.NET Core endpoint answers <c>500</c>: WLCM retries it and the
+    /// failure shows in WLCM's delivery log.
+    /// </summary>
+    InvalidPayload,
 }
 
 /// <summary>

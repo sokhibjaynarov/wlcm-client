@@ -58,7 +58,7 @@ public class WebhookParserTests
         Assert.Equal(15, e.OrderId);
         Assert.Equal(77, e.PaymentId);
         Assert.Equal(WlcmPaymentState.Success, e.State);
-        Assert.Equal(99000, e.Amount.Tiyin);
+        Assert.Equal(99000, e.Amount!.Value.Tiyin);
         Assert.True(e.IsSuccess);
         Assert.Equal("inv-15", e.ExternalId);
         Assert.Equal(WlcmProvider.Click, e.Provider);
@@ -83,7 +83,7 @@ public class WebhookParserTests
     public void Parse_AmountTampered_StillValid_DocumentedUnsigned()
     {
         var e = Assert.IsType<WlcmPaymentEvent>(ParseVector("payment-success-amount-tampered"));
-        Assert.Equal(100, e.Amount.Tiyin);
+        Assert.Equal(100, e.Amount!.Value.Tiyin);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class WebhookParserTests
         var e = Assert.IsType<WlcmPaymentEvent>(ParseVector("payment-null-external-id"));
         Assert.Null(e.ExternalId);
         Assert.Null(e.Provider);
-        Assert.Equal(5000050, e.Amount.Tiyin);
+        Assert.Equal(5000050, e.Amount!.Value.Tiyin);
     }
 
     [Fact]
@@ -119,15 +119,110 @@ public class WebhookParserTests
         var sig = Hmac("k", "1:2:2:1000");
         var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(
             Encoding.UTF8.GetBytes($$"""{"order_id":1,"payment_id":2,"state":2,"amount":990,"timestamp":1000,"signature":"{{sig}}"}"""), "k"));
-        Assert.Equal(99000, e.Amount.Tiyin);
+        Assert.Equal(99000, e.Amount!.Value.Tiyin);
     }
 
     [Fact]
-    public void Parse_PaymentWithoutAmount_MalformedJson()
+    public void Parse_PaymentWithoutAmount_ParsedWithoutAmount()
     {
         var sig = Hmac("k", "1:2:2:1000");
-        Assert.Equal(WlcmWebhookError.MalformedJson,
-            ErrorOf($$"""{"order_id":1,"payment_id":2,"state":2,"timestamp":1000,"signature":"{{sig}}"}"""));
+        var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(
+            Encoding.UTF8.GetBytes($$"""{"order_id":1,"payment_id":2,"state":2,"timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal(1, e.OrderId);
+        Assert.Equal(2, e.PaymentId);
+        Assert.Null(e.Amount);
+    }
+
+    [Theory]
+    [InlineData("\"amount\":\"abc\",\"provider\":{},\"external_id\":[1]")]
+    [InlineData("\"amount\":null,\"provider\":null,\"external_id\":null")]
+    [InlineData("\"amount\":true,\"provider\":false,\"external_id\":true")]
+    [InlineData("\"amount\":\"1.005\",\"provider\":[],\"external_id\":{}")]
+    [InlineData("\"amount\":-5")]
+    public void Parse_PaymentUnsignedFieldsUnreadable_BecomeNull(string unsigned)
+    {
+        var sig = Hmac("k", "1:2:2:1000");
+        var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(
+            Encoding.UTF8.GetBytes($$"""{"order_id":1,"payment_id":2,"state":2,"timestamp":1000,{{unsigned}},"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal(1, e.OrderId);
+        Assert.Null(e.Amount);
+        Assert.Null(e.Provider);
+        Assert.Null(e.ExternalId);
+    }
+
+    [Fact]
+    public void Parse_UnsignedStringsWithInvalidText_BecomeNull()
+    {
+        var sig = Hmac("k", "1:2:2:1000");
+        byte[] body =
+        [
+            .. Encoding.UTF8.GetBytes("""{"order_id":1,"payment_id":2,"state":2,"timestamp":1000,"external_id":"\ud800","amount":"\udc00","provider":"c"""),
+            0xC3,
+            .. Encoding.UTF8.GetBytes("\",\"signature\":\"" + sig + "\"}"),
+        ];
+        var e = Assert.IsType<WlcmPaymentEvent>(WlcmWebhookParser.Parse(body, "k"));
+        Assert.Null(e.ExternalId);
+        Assert.Null(e.Amount);
+        Assert.Null(e.Provider);
+    }
+
+    [Fact]
+    public void Parse_SubscriptionUnsignedFieldsUnreadable_BecomeNull()
+    {
+        var sig = Hmac("k", "o-1:subscription.charged:1000");
+        var e = Assert.IsType<WlcmSubscriptionEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":"subscription.charged","external_order_id":"o-1","timestamp":1000,"subscription_id":"x","payment_id":{},"card_id":[1],"amount":"abc","status":true,"external_user_id":{},"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal(WlcmSubscriptionEventType.Charged, e.Event);
+        Assert.Equal("o-1", e.ExternalOrderId);
+        Assert.Null(e.SubscriptionId);
+        Assert.Null(e.PaymentId);
+        Assert.Null(e.CardId);
+        Assert.Null(e.Amount);
+        Assert.Null(e.Status);
+        Assert.Null(e.ExternalUserId);
+    }
+
+    [Fact]
+    public void Parse_SubscriptionWithoutSubscriptionId_Parsed()
+    {
+        var sig = Hmac("k", "o-1:subscription.activated:1000");
+        var e = Assert.IsType<WlcmSubscriptionEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":"subscription.activated","external_order_id":"o-1","timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Null(e.SubscriptionId);
+    }
+
+    [Fact]
+    public void Parse_SubscriptionNumericExternalOrderId_KeptAsText()
+    {
+        var sig = Hmac("k", "12345:subscription.activated:1000");
+        var e = Assert.IsType<WlcmSubscriptionEvent>(WlcmWebhookParser.Parse(Encoding.UTF8.GetBytes(
+            $$"""{"event":"subscription.activated","external_order_id":12345,"subscription_id":3,"timestamp":1000,"signature":"{{sig}}"}"""), "k"));
+        Assert.Equal("12345", e.ExternalOrderId);
+        Assert.Equal(3, e.SubscriptionId);
+    }
+
+    [Theory]
+    [InlineData("\"abc\"", "2", "2", "1000", "abc:2:2:1000")]
+    [InlineData("1", "\"x\"", "2", "1000", "1:x:2:1000")]
+    [InlineData("1", "2", "\"two\"", "1000", "1:2:two:1000")]
+    [InlineData("1", "2", "99999999999", "1000", "1:2:99999999999:1000")]
+    [InlineData("1", "2", "2", "\"soon\"", "1:2:2:soon")]
+    [InlineData("1.5", "2", "2", "1000", "1.5:2:2:1000")]
+    public void Parse_SignedPaymentFieldNotConvertible_InvalidPayload(string orderId, string paymentId, string state, string timestamp, string message)
+    {
+        var sig = Hmac("k", message);
+        Assert.Equal(WlcmWebhookError.InvalidPayload, ErrorOf(
+            $$"""{"order_id":{{orderId}},"payment_id":{{paymentId}},"state":{{state}},"amount":"1.00","timestamp":{{timestamp}},"signature":"{{sig}}"}"""));
+    }
+
+    [Theory]
+    [InlineData("null", "\"subscription.activated\"", "None:subscription.activated:1000")]
+    [InlineData("\"o-1\"", "true", "o-1:True:1000")]
+    public void Parse_SignedSubscriptionFieldNotConvertible_InvalidPayload(string externalOrderId, string eventName, string message)
+    {
+        var sig = Hmac("k", message);
+        Assert.Equal(WlcmWebhookError.InvalidPayload, ErrorOf(
+            $$"""{"event":{{eventName}},"external_order_id":{{externalOrderId}},"subscription_id":3,"timestamp":1000,"signature":"{{sig}}"}"""));
     }
 
     [Fact]
@@ -202,8 +297,8 @@ public class WebhookParserTests
         // state null -> "None"; the signed message uses Python str() of each value
         var sig = Hmac("k", "1:True:None:1000");
         var body = $$"""{"order_id":1,"payment_id":true,"state":null,"amount":"1.00","timestamp":1000,"signature":"{{sig}}"}""";
-        // The signature verifies, so the failure is the typed stage (state is not a number): MalformedJson, not InvalidSignature.
-        Assert.Equal(WlcmWebhookError.MalformedJson, ErrorOf(body));
+        // The signature verifies, so the failure is the typed stage (state is not a number): InvalidPayload, not InvalidSignature.
+        Assert.Equal(WlcmWebhookError.InvalidPayload, ErrorOf(body));
     }
 
     [Fact]
@@ -221,6 +316,20 @@ public class WebhookParserTests
         var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(1766000000123).AddMinutes(4));
         var options = new WlcmWebhookParseOptions { MaxAge = TimeSpan.FromMinutes(5) };
         Assert.NotNull(ParseVector("payment-success", options, time));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-3_600_000)]
+    public void MaxAge_ZeroOrNegative_Throws(long milliseconds) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WlcmWebhookParseOptions { MaxAge = TimeSpan.FromMilliseconds(milliseconds) });
+
+    [Fact]
+    public void MaxAge_PositiveOrNull_Accepted()
+    {
+        Assert.Equal(TimeSpan.FromHours(1), new WlcmWebhookParseOptions { MaxAge = TimeSpan.FromHours(1) }.MaxAge);
+        Assert.Null(new WlcmWebhookParseOptions { MaxAge = null }.MaxAge);
     }
 
     [Fact]
@@ -298,6 +407,7 @@ public class WebhookParserTests
             $$"""{"payment_id":2,"state":2,"timestamp":1000,"note":"{{marker}}","signature":"{{marker}}"}""",
             $$"""{"order_id":1,"payment_id":2,"state":2,"amount":"1.00","timestamp":1000,"note":"{{marker}}","signature":"{{marker}}"}""",
             $$"""{"order_id":1,"payment_id":2,"state":2,"amount":"1.00","timestamp":1000,"note":"{{marker}}","signature":"{{Hmac(secret, "1:2:2:1000")}}"}""",
+            $$"""{"order_id":"{{marker}}","payment_id":2,"state":2,"amount":"1.00","timestamp":1000,"signature":"{{Hmac(secret, marker + ":2:2:1000")}}"}""",
         };
         var options = new WlcmWebhookParseOptions { MaxAge = TimeSpan.FromSeconds(1) };
         var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(5_000_000));

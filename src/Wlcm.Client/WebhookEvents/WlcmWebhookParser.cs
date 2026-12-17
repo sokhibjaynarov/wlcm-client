@@ -10,6 +10,12 @@ namespace Wlcm;
 /// HMAC-SHA256 with the webhook <c>secret_key</c>) over <c>{order_id}:{payment_id}:{state}:{timestamp}</c> for
 /// payment events, or <c>{external_order_id}:{event}:{timestamp}</c> for subscription events.
 /// </summary>
+/// <remarks>
+/// After the signature verifies, unsigned fields are read leniently: a missing, <c>null</c> or unreadable unsigned
+/// value becomes <see langword="null"/> on the event, so a genuine event is never refused because of a field nobody
+/// signed. A signed field that verified but cannot be converted to its type fails with
+/// <see cref="WlcmWebhookError.InvalidPayload"/>.
+/// </remarks>
 public static class WlcmWebhookParser
 {
     /// <summary>Verifies <paramref name="body"/> and returns the typed event.</summary>
@@ -83,7 +89,8 @@ public static class WlcmWebhookParser
             }
             catch (Exception e) when (e is FormatException or InvalidOperationException or OverflowException or ArgumentException or KeyNotFoundException)
             {
-                throw new WlcmWebhookException(WlcmWebhookError.MalformedJson);
+                // Verified, so the sender holds the secret: refuse with a kind WLCM retries, not as malformed input.
+                throw new WlcmWebhookException(WlcmWebhookError.InvalidPayload);
             }
 
             if (options?.MaxAge is { } maxAge)
@@ -119,76 +126,98 @@ public static class WlcmWebhookParser
     }
 
     private static WlcmPaymentEvent BuildPayment(JsonElement root) => new(
-        ExternalId: OptionalString(root, "external_id"),
-        OrderId: RequiredLong(root, "order_id"),
-        PaymentId: RequiredLong(root, "payment_id"),
-        Amount: RequiredAmount(root, "amount"),
-        State: (WlcmPaymentState)checked((int)RequiredLong(root, "state")),
-        Provider: OptionalString(root, "provider") is { } provider ? new WlcmProvider(provider) : null,
-        Timestamp: RequiredLong(root, "timestamp"));
+        ExternalId: LenientString(root, "external_id"),
+        OrderId: SignedLong(root, "order_id"),
+        PaymentId: SignedLong(root, "payment_id"),
+        Amount: LenientAmount(root, "amount"),
+        State: (WlcmPaymentState)checked((int)SignedLong(root, "state")),
+        Provider: LenientString(root, "provider") is { } provider ? new WlcmProvider(provider) : null,
+        Timestamp: SignedLong(root, "timestamp"));
 
-    private static WlcmSubscriptionEvent BuildSubscription(JsonElement root)
+    private static WlcmSubscriptionEvent BuildSubscription(JsonElement root) => new(
+        Event: new WlcmSubscriptionEventType(SignedString(root, "event")),
+        ExternalOrderId: SignedString(root, "external_order_id"),
+        ExternalUserId: LenientString(root, "external_user_id"),
+        SubscriptionId: LenientLong(root, "subscription_id"),
+        PaymentId: LenientLong(root, "payment_id"),
+        CardId: LenientString(root, "card_id"),
+        Amount: LenientAmount(root, "amount"),
+        Status: LenientString(root, "status"),
+        Timestamp: SignedLong(root, "timestamp"));
+
+    // Signed fields: present (the signature check already required them); a value that is not convertible throws.
+
+    private static string SignedString(JsonElement root, string name) => AsString(root.GetProperty(name))
+        ?? throw new FormatException("A signed field is not a string or a number.");
+
+    private static long SignedLong(JsonElement root, string name) => AsLong(root.GetProperty(name))
+        ?? throw new FormatException("A signed field is not an integer.");
+
+    // Unsigned fields: anything missing, null or unreadable becomes null.
+
+    private static string? LenientString(JsonElement root, string name) => Lenient(root, name, AsString);
+
+    private static long? LenientLong(JsonElement root, string name) => Lenient(root, name, AsLong);
+
+    private static UzsAmount? LenientAmount(JsonElement root, string name) => Lenient(root, name, AsAmount);
+
+    private static T? Lenient<T>(JsonElement root, string name, Func<JsonElement, T?> read)
     {
-        var amount = Optional(root, "amount") is { } amountElement ? ToAmount(amountElement) : (UzsAmount?)null;
-        return new WlcmSubscriptionEvent(
-            Event: new WlcmSubscriptionEventType(RequiredString(root, "event")),
-            ExternalOrderId: RequiredString(root, "external_order_id"),
-            ExternalUserId: OptionalString(root, "external_user_id"),
-            SubscriptionId: RequiredLong(root, "subscription_id"),
-            PaymentId: Optional(root, "payment_id") is { } paymentId ? ToLong(paymentId) : null,
-            CardId: OptionalString(root, "card_id"),
-            Amount: amount,
-            Status: OptionalString(root, "status"),
-            Timestamp: RequiredLong(root, "timestamp"));
+        if (!root.TryGetProperty(name, out var value))
+        {
+            return default;
+        }
+
+        try
+        {
+            return read(value);
+        }
+        catch (InvalidOperationException)
+        {
+            // Invalid UTF-8 or a lone surrogate inside an unsigned string.
+            return default;
+        }
     }
 
-    private static JsonElement? Optional(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+    /// <summary>A string, or a number as its raw JSON text; <see langword="null"/> for any other kind.</summary>
+    private static string? AsString(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Number => value.GetRawText(),
+        _ => null,
+    };
 
-    private static JsonElement Required(JsonElement root, string name) =>
-        Optional(root, name) ?? throw new FormatException("A required field is missing.");
-
-    private static string RequiredString(JsonElement root, string name) =>
-        Required(root, name) is { ValueKind: JsonValueKind.String } value
-            ? value.GetString()!
-            : throw new FormatException("A required field is not a string.");
-
-    private static string? OptionalString(JsonElement root, string name) =>
-        Optional(root, name) is not { } value
-            ? null
-            : value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString(),
-                JsonValueKind.Number => value.GetRawText(),
-                _ => throw new FormatException("An optional field has an unexpected type."),
-            };
-
-    private static long RequiredLong(JsonElement root, string name) => ToLong(Required(root, name));
-
-    private static long ToLong(JsonElement value) => value.ValueKind switch
+    private static long? AsLong(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.Number when value.TryGetInt64(out var number) => number,
         JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) => number,
-        _ => throw new FormatException("A field is not an integer."),
+        _ => null,
     };
 
-    private static UzsAmount RequiredAmount(JsonElement root, string name) => ToAmount(Required(root, name));
-
-    private static UzsAmount ToAmount(JsonElement value)
+    /// <summary>A so'm amount from a JSON number or a numeric string; <see langword="null"/> when it is not a valid amount.</summary>
+    private static UzsAmount? AsAmount(JsonElement value)
     {
         decimal som;
         switch (value.ValueKind)
         {
-            case JsonValueKind.Number:
-                som = value.GetDecimal();
+            case JsonValueKind.Number when value.TryGetDecimal(out var number):
+                som = number;
                 break;
             case JsonValueKind.String when decimal.TryParse(value.GetString(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed):
                 som = parsed;
                 break;
             default:
-                throw new FormatException("A field is not an amount.");
+                return null;
         }
 
-        return UzsAmount.FromSom(som);
+        try
+        {
+            return UzsAmount.FromSom(som);
+        }
+        catch (Exception e) when (e is ArgumentException or OverflowException)
+        {
+            // Negative, a fractional tiyin or out of range: not an amount the event can carry.
+            return null;
+        }
     }
 }
