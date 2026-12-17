@@ -43,3 +43,52 @@ public readonly record struct WlcmOrderStatus(string Value) : IWlcmStringValue<W
     /// <inheritdoc />
     public override string ToString() => Value;
 }
+
+/// <summary>The subscription status string. Open set: unknown values still deserialize.</summary>
+/// <param name="Value">The status as WLCM sends it.</param>
+[JsonConverter(typeof(WlcmStringValueConverter<WlcmSubscriptionStatus>))]
+public readonly record struct WlcmSubscriptionStatus(string Value) : IWlcmStringValue<WlcmSubscriptionStatus>
+{
+    /// <summary><c>"pending"</c>.</summary>
+    public static WlcmSubscriptionStatus Pending { get; } = new("pending");
+
+    /// <summary><c>"card_attached"</c>.</summary>
+    public static WlcmSubscriptionStatus CardAttached { get; } = new("card_attached");
+
+    /// <summary><c>"active"</c>.</summary>
+    public static WlcmSubscriptionStatus Active { get; } = new("active");
+
+    /// <summary><c>"cancelled"</c>.</summary>
+    public static WlcmSubscriptionStatus Cancelled { get; } = new("cancelled");
+
+    /// <summary><c>"expired"</c>.</summary>
+    public static WlcmSubscriptionStatus Expired { get; } = new("expired");
+
+    static WlcmSubscriptionStatus IWlcmStringValue<WlcmSubscriptionStatus>.From(string value) => new(value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+}
+
+/// <summary>The status of one subscription payment. Open set: unknown values still deserialize.</summary>
+/// <param name="Value">The status as WLCM sends it.</param>
+[JsonConverter(typeof(WlcmStringValueConverter<WlcmSubscriptionPaymentStatus>))]
+public readonly record struct WlcmSubscriptionPaymentStatus(string Value) : IWlcmStringValue<WlcmSubscriptionPaymentStatus>
+{
+    /// <summary><c>"pending"</c>.</summary>
+    public static WlcmSubscriptionPaymentStatus Pending { get; } = new("pending");
+
+    /// <summary><c>"success"</c>.</summary>
+    public static WlcmSubscriptionPaymentStatus Success { get; } = new("success");
+
+    /// <summary><c>"failed"</c>.</summary>
+    public static WlcmSubscriptionPaymentStatus Failed { get; } = new("failed");
+
+    /// <summary><c>"refunded"</c>.</summary>
+    public static WlcmSubscriptionPaymentStatus Refunded { get; } = new("refunded");
+
+    static WlcmSubscriptionPaymentStatus IWlcmStringValue<WlcmSubscriptionPaymentStatus>.From(string value) => new(value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+}

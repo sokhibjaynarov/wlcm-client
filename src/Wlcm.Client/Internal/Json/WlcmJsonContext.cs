@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Wlcm.Onboarding;
 using Wlcm.Orders;
 using Wlcm.Partner;
+using Wlcm.Subscriptions;
 
 namespace Wlcm;
 
@@ -20,4 +21,9 @@ namespace Wlcm;
 [JsonSerializable(typeof(WlcmOrderInfo))]
 [JsonSerializable(typeof(WlcmPaymentLink))]
 [JsonSerializable(typeof(WlcmPaymentProviders))]
+[JsonSerializable(typeof(CreateSubscriptionBody))]
+[JsonSerializable(typeof(ChargeBody))]
+[JsonSerializable(typeof(WlcmSubscription))]
+[JsonSerializable(typeof(WlcmCharge))]
+[JsonSerializable(typeof(WlcmSubscriptionFiscalReceipt))]
 internal sealed partial class WlcmJsonContext : JsonSerializerContext;

@@ -1,5 +1,6 @@
 using Wlcm.Orders;
 using Wlcm.Partner;
+using Wlcm.Subscriptions;
 
 namespace Wlcm;
 
@@ -11,4 +12,7 @@ public interface IWlcmClient
 
     /// <summary>One-off payment orders and hosted payment links.</summary>
     IWlcmOrders Orders { get; }
+
+    /// <summary>Recurring card charges the partner schedules itself.</summary>
+    IWlcmSubscriptions Subscriptions { get; }
 }
