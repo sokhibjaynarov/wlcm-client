@@ -1,3 +1,4 @@
+using Wlcm.Checkout;
 using Wlcm.Orders;
 using Wlcm.Partner;
 using Wlcm.Subscriptions;
@@ -11,4 +12,6 @@ internal sealed class WlcmClient(WlcmTransport transport) : IWlcmClient
     public IWlcmOrders Orders { get; } = new WlcmOrdersClient(transport);
 
     public IWlcmSubscriptions Subscriptions { get; } = new WlcmSubscriptionsClient(transport);
+
+    public IWlcmCheckout Checkout { get; } = new WlcmCheckoutClient(transport);
 }

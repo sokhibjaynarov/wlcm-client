@@ -1,3 +1,4 @@
+using Wlcm.Checkout;
 using Wlcm.Orders;
 using Wlcm.Partner;
 using Wlcm.Subscriptions;
@@ -15,4 +16,7 @@ public interface IWlcmClient
 
     /// <summary>Recurring card charges the partner schedules itself.</summary>
     IWlcmSubscriptions Subscriptions { get; }
+
+    /// <summary>Hosted checkout: create an order and get the payment page.</summary>
+    IWlcmCheckout Checkout { get; }
 }

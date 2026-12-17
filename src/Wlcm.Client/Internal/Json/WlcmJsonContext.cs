@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Wlcm.Checkout;
 using Wlcm.Onboarding;
 using Wlcm.Orders;
 using Wlcm.Partner;
@@ -14,6 +15,8 @@ namespace Wlcm;
 [JsonSerializable(typeof(OnboardingRegisterRequest))]
 [JsonSerializable(typeof(OnboardingRegisterResponse))]
 [JsonSerializable(typeof(WlcmPartner))]
+[JsonSerializable(typeof(CheckoutBody))]
+[JsonSerializable(typeof(WlcmCheckout))]
 [JsonSerializable(typeof(CreateOrderBody))]
 [JsonSerializable(typeof(GenerateLinkBody))]
 [JsonSerializable(typeof(CancelOrderResponse))]
