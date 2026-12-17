@@ -9,6 +9,7 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../fixtures/signing-vectors.json" Link="fixtures/signing-vectors.json" CopyToOutputDirectory="PreserveNewest" />
@@ -17,5 +18,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Wlcm.Client/Wlcm.Client.csproj" />
     <ProjectReference Include="../../src/Wlcm.Client.AspNetCore/Wlcm.Client.AspNetCore.csproj" />
+    <ProjectReference Include="../../samples/Wlcm.Example/Wlcm.Example.csproj" />
   </ItemGroup>
 </Project>

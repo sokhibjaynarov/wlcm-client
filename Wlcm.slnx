@@ -3,6 +3,9 @@
     <Project Path="src/Wlcm.Client.AspNetCore/Wlcm.Client.AspNetCore.csproj" />
     <Project Path="src/Wlcm.Client/Wlcm.Client.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Wlcm.Example/Wlcm.Example.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Wlcm.Client.SandboxTests/Wlcm.Client.SandboxTests.csproj" />
     <Project Path="tests/Wlcm.Client.Tests/Wlcm.Client.Tests.csproj" />
