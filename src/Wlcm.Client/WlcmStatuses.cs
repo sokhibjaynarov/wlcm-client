@@ -92,3 +92,26 @@ public readonly record struct WlcmSubscriptionPaymentStatus(string Value) : IWlc
     /// <inheritdoc />
     public override string ToString() => Value;
 }
+
+/// <summary>The type of a subscription webhook event. Open set: unknown values still parse.</summary>
+/// <param name="Value">The event name as WLCM sends it.</param>
+public readonly record struct WlcmSubscriptionEventType(string Value)
+{
+    /// <summary><c>"subscription.activated"</c>.</summary>
+    public static WlcmSubscriptionEventType Activated { get; } = new("subscription.activated");
+
+    /// <summary><c>"subscription.charged"</c>.</summary>
+    public static WlcmSubscriptionEventType Charged { get; } = new("subscription.charged");
+
+    /// <summary><c>"subscription.charge_failed"</c>.</summary>
+    public static WlcmSubscriptionEventType ChargeFailed { get; } = new("subscription.charge_failed");
+
+    /// <summary><c>"subscription.refunded"</c>.</summary>
+    public static WlcmSubscriptionEventType Refunded { get; } = new("subscription.refunded");
+
+    /// <summary><c>"subscription.cancelled"</c>.</summary>
+    public static WlcmSubscriptionEventType Cancelled { get; } = new("subscription.cancelled");
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+}
