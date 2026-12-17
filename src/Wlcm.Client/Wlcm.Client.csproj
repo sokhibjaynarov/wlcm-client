@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Wlcm</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Wlcm.Client</PackageId>
+    <Description>.NET client for the WLCM payment API (wlcm.uz).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wlcm.Client.Tests" />
+    <InternalsVisibleTo Include="Wlcm.Client.AspNetCore" />
+  </ItemGroup>
+</Project>
