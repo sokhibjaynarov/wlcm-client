@@ -66,7 +66,7 @@ Configuration values:
 | `Environment` | `Sandbox` (default) or `Production`, by name only. `1` or `Sandbox,Production` is an error, never production. |
 | `ApiKey`, `ApiSecret` | Both set, or both empty when only `IWlcmClientFactory` is used. Surrounding white space (the line break a secrets file ends with) is trimmed; anything else that is not printable ASCII is an error. |
 | `BaseAddress` | Optional. Absolute `https` URI without a path, query or fragment: the signature covers the request path. |
-| `Timeout` | `hours:minutes:seconds`, for example `00:00:30` (the default). Above zero, at most 10 minutes. A bare number such as `30` is an error (it would mean 30 days). |
+| `Timeout` | `hours:minutes:seconds`, for example `00:00:30` (the default). Above zero, at most 10 minutes. A bare number such as `30` (it would mean 30 days) or `00:05` (it would mean five minutes) is an error. |
 
 A wrong value stops the application on start (`OptionsValidationException`); the message names the key and never
 contains the value.
@@ -130,7 +130,9 @@ charged. The `HttpClient` timeout (`WlcmOptions.Timeout`) still bounds every cal
 **The package never retries a request, and it sends a write only once.** WLCM has no idempotency header, so a
 repeated `POST` can charge or create twice. If a retry handler above the client (yours, or one a host adds to every
 `HttpClient`) tries to send a write again, the second attempt is stopped before the network and the call fails with
-`OutcomeUnknown`. Reads (`GET`) are not limited. What is safe depends on the method:
+`OutcomeUnknown`. Reads (`GET`) are not limited. A write without a body (activate, cancel, refund, delete) is sent
+with an empty content: .NET's own HTTP stack silently resends a request that has no content when a pooled connection
+drops before the answer, and never one that has a content. What is safe depends on the method:
 
 | Method | After a failure or `OutcomeUnknown` |
 |---|---|
@@ -141,16 +143,24 @@ repeated `POST` can charge or create twice. If a retry handler above the client 
 | `Subscriptions.ChargeAsync` | A 2xx answer is not always a success. `charge.Succeeded`: paid. `charge.IsDeclined`: declined (for example `insufficient_funds`); retry later with a **new** `ExternalOrderId`. Neither (`pending` or an unknown status): the outcome is not final; wait for the webhook or `Subscriptions.GetAsync` and never retry with a new id meanwhile. The **same** `ExternalOrderId` never re-attempts a charge: WLCM returns the earlier payment, even a failed one, so it is the safe retry after `OutcomeUnknown` or a cancelled call. A **new** id is a new charge: use one only once the earlier payment's final status is known. |
 | other writes (`Cancel`, `Refund`, webhook management) | Check the resulting state with a `GET` before repeating. |
 
-If you add a resilience handler (`Microsoft.Extensions.Http.Resilience`), exclude unsafe methods, so a failed write
-reports its own status instead of the stopped retry:
+If you add a resilience handler (`Microsoft.Extensions.Http.Resilience`), exclude unsafe methods:
 
 ```csharp
 builder.Services.AddWlcm(builder.Configuration.GetSection("Wlcm"))
     .AddStandardResilienceHandler(o => o.Retry.DisableForUnsafeHttpMethods());
 ```
 
-The named `"Wlcm"` client does not follow redirects, also when you replace its primary handler: a signed request and
-its key go only to the configured address.
+Without that line no write is sent twice, but you lose the answer: a write that WLCM answered `429` or `5xx` is
+retried by the handler, the retry is stopped, and the call fails with `OutcomeUnknown` and no `StatusCode` instead of
+the status WLCM gave.
+
+Do not add a hedging handler (`AddStandardHedgingHandler`) to this client. Hedging starts a second copy of a request
+while the first is still in flight. The copy of a write is stopped before the network, but its failure ends the call
+and cancels the first attempt: a write that reached WLCM is reported as `OutcomeUnknown`.
+
+Redirects are switched off on the named `"Wlcm"` client, also when you replace its primary handler with a
+`SocketsHttpHandler` or an `HttpClientHandler` of your own: a signed request and its key go only to the configured
+address. A primary handler of any other type is not changed; make sure it does not follow redirects.
 
 ## Webhooks
 
@@ -204,9 +214,11 @@ Facts to design around:
 - **Payment states**: a webhook carries only `1`, `2` and `-2`. `1` (`Pending`) also covers a created order, and
   `-2` (`CancelledAfterPayment`) is sent for every cancellation, also one made before any money was taken. So `-2`
   alone does not mean a refund is due: check whether you recorded the order as paid, or read its status.
-- **Which kind**: a body is a subscription event only when its `event` field starts with `subscription.`; every other
-  body is verified as a payment event.
-- **Unknown subscription events**: ignore a `subscription.*` event type you do not know; do not fail on it.
+- **Which kind**: a body with `order_id` and `state` is verified as a payment event, whatever else it carries. Any
+  other body whose `event` field is a dotted event name (`subscription.charged`) is verified with the subscription
+  signature and delivered to `HandleSubscriptionAsync`. Everything else is refused (`401`).
+- **Unknown events**: `HandleSubscriptionAsync` also receives event types the package does not know, a new
+  `subscription.*` type or another family signed the same way. Ignore the ones you do not handle; do not fail on them.
 - **Retries**: WLCM resends payment webhooks after 60, 120, 240, 480 and 960 s (about 31 minutes in total) and
   subscription webhooks after 5, 10, 15, 20 and 30 s. It does not retry a `400`, `401` or `403`. The
   timestamp freshness check is off by default. An event older than `WlcmWebhookParseOptions.MaxAge` is answered
@@ -309,10 +321,11 @@ dotnet test --project tests/Wlcm.Client.Tests -c Release
 
 Sandbox tests (`tests/Wlcm.Client.SandboxTests`) run only when `WLCM_SANDBOX_API_KEY` and `WLCM_SANDBOX_API_SECRET`
 are set; they are skipped otherwise and are never part of CI. CI builds, tests and packs on every pull request and on
-`main`. A `v*` tag publishes both packages to nuget.org through Trusted Publishing (`.github/workflows/publish.yml`,
-no stored API key). The signing and webhook fixtures in `tests/fixtures`
+`main`. A version tag (`v0.1.0`, `v0.1.0-rc.1`) on a commit of `main` publishes both packages to nuget.org through
+Trusted Publishing (`.github/workflows/publish.yml`, no stored API key); any other `v*` tag fails the workflow before
+anything is built. The signing and webhook fixtures in `tests/fixtures`
 are committed; `tools/vectors/make_vectors.py` regenerates them (Python is not needed to build or test).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/sokhibjaynarov/wlcm-client/blob/main/LICENSE)
