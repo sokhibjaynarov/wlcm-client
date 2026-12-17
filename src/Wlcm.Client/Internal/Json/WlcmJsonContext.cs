@@ -4,6 +4,7 @@ using Wlcm.Onboarding;
 using Wlcm.Orders;
 using Wlcm.Partner;
 using Wlcm.Subscriptions;
+using Wlcm.Webhooks;
 
 namespace Wlcm;
 
@@ -29,4 +30,8 @@ namespace Wlcm;
 [JsonSerializable(typeof(WlcmSubscription))]
 [JsonSerializable(typeof(WlcmCharge))]
 [JsonSerializable(typeof(WlcmSubscriptionFiscalReceipt))]
+[JsonSerializable(typeof(CreateWebhookBody))]
+[JsonSerializable(typeof(UpdateWebhookBody))]
+[JsonSerializable(typeof(WlcmWebhook))]
+[JsonSerializable(typeof(WlcmWebhookDeliveryPage))]
 internal sealed partial class WlcmJsonContext : JsonSerializerContext;

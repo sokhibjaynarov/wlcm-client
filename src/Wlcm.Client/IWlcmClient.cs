@@ -2,6 +2,7 @@ using Wlcm.Checkout;
 using Wlcm.Orders;
 using Wlcm.Partner;
 using Wlcm.Subscriptions;
+using Wlcm.Webhooks;
 
 namespace Wlcm;
 
@@ -19,4 +20,7 @@ public interface IWlcmClient
 
     /// <summary>Hosted checkout: create an order and get the payment page.</summary>
     IWlcmCheckout Checkout { get; }
+
+    /// <summary>Webhook registration and the delivery log.</summary>
+    IWlcmWebhooks Webhooks { get; }
 }

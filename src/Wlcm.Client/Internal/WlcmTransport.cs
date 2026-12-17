@@ -33,6 +33,22 @@ internal sealed class WlcmTransport(HttpClient http, Func<WlcmCredentials> crede
         throw new WlcmApiException(method.Method, path, status, "invalid_response", null, outcomeUnknown: method != HttpMethod.Get);
     }
 
+    /// <summary>Sends a request and returns the parsed JSON root, for responses whose shape varies.</summary>
+    public async Task<(HttpStatusCode Status, JsonElement Root)> SendForJsonAsync(
+        HttpMethod method, string pathAndQuery, byte[]? jsonBody, CancellationToken ct)
+    {
+        var (status, body, path) = await SendCoreAsync(method, pathAndQuery, jsonBody, ct).ConfigureAwait(false);
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return (status, document.RootElement.Clone());
+        }
+        catch (JsonException)
+        {
+            throw new WlcmApiException(method.Method, path, status, "invalid_response", null, outcomeUnknown: method != HttpMethod.Get);
+        }
+    }
+
     public async Task SendAsync(HttpMethod method, string pathAndQuery, byte[]? jsonBody, CancellationToken ct)
         => await SendCoreAsync(method, pathAndQuery, jsonBody, ct).ConfigureAwait(false);
 
